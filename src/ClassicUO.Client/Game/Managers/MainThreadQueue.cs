@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
+using ClassicUO.Utility.Logging;
 
 namespace ClassicUO.Game.Managers;
 
@@ -204,8 +207,60 @@ public static class MainThreadQueue
                 item.Action();
     }
 
+    /// <summary>
+    ///     Drains queued actions for up to <paramref name="durationMs" /> milliseconds rather than
+    ///     idling, so blocking callers are serviced during what would otherwise be a sleep.
+    /// </summary>
+    /// <remarks>
+    ///     When the queue is momentarily empty this yields to the OS instead of spinning hot, so an
+    ///     idle call does not peg a core. An action enqueued during the window is still picked up
+    ///     immediately, which a plain <see cref="Thread.Sleep(int)" /> would not allow.
+    /// </remarks>
+    /// <param name="durationMs">How long, in milliseconds, to keep servicing the queue.</param>
+    public static void ProcessQueueFor(int durationMs)
+    {
+        long deadline = Stopwatch.GetTimestamp() + (long)durationMs * Stopwatch.Frequency / 1000;
+        var idle = new SpinWait();
+
+        while (Stopwatch.GetTimestamp() < deadline)
+        {
+            if (!QueuedActions.TryDequeue(out (Action Action, CancellationToken? Token) item))
+            {
+                idle.SpinOnce();
+                continue;
+            }
+
+            idle.Reset();
+
+            if (item.Token?.IsCancellationRequested != true)
+                item.Action();
+        }
+    }
+
     public static void Reset()
     {
         while (QueuedActions.TryDequeue(out _)) { }
+    }
+
+    /// <summary>
+    ///     A <b>DEBUG-only</b> assertion that the caller is being invoked from the main thread
+    /// </summary>
+    /// <param name="callerPath">Caller file full path, provided by the compiler</param>
+    /// <param name="callerLine">Caller file line number, provided by the compiler</param>
+    /// <param name="callerName">Caller member name, provided by the compiler</param>
+    [Conditional("DEBUG")]
+    public static void DebugAssertIsMt(
+        [CallerFilePath] string callerPath = "Unk",
+        [CallerLineNumber] int callerLine = 0,
+        [CallerMemberName] string callerName = "Unk"
+    )
+    {
+        if (IsMainThread)
+            return;
+
+        string callerFile = Path.GetFileNameWithoutExtension(callerPath);
+        string msg = $"MT-only caller '{callerName}' ({callerFile}:{callerLine}) was invoked from non-MT thread {Environment.CurrentManagedThreadId}";
+        Log.Warn(msg);
+        Debug.Fail(msg);
     }
 }

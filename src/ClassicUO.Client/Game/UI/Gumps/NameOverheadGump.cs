@@ -21,7 +21,11 @@ namespace ClassicUO.Game.UI.Gumps
     public class NameOverheadGump : Gump
     {
         private AlphaBlendControl _background;
-        private Point _lockedPosition,
+        // While hovered, where the plate sits relative to its mobile's anchor, fixed so it doesn't bob out from under
+        // the mouse with the animation. The anchor is the one taken at lock time, or the current one when the plate
+        // follows its mobile (NamePlateHoverFollowsMobile).
+        private Point _lockedOffset,
+            _lockedAnchor,
             _lastLeftMousePositionDown;
         private bool _positionLocked,
             _leftMouseIsDown,
@@ -40,6 +44,11 @@ namespace ClassicUO.Game.UI.Gumps
         private bool _useSplitLayout;
         private static int currentHeight = 22;
         private static readonly int COLLISION_SPACING = 8;
+        // Screen pixels between the nameplate and what the mobile draws over itself. Applied after the world to screen
+        // conversion, so the gap drawn and the footprint recorded for the overheads above match at any zoom.
+        private const int STACK_GAP = 2;
+        // Without the split layout, all three resource bars fill the plate and the name goes this far below.
+        private const int NAME_BELOW_BARS_OFFSET = 22;
         private static readonly Dictionary<long, int[]> RoundedRectangleInsetCache = new();
         private const int MIN_NAMEPLATE_WIDTH = 60;
         private const int NAMEPLATE_HORIZONTAL_PADDING = 4;
@@ -654,32 +663,63 @@ namespace ClassicUO.Game.UI.Gumps
 
                 _positionLocked = true;
 
-                Client.Game.UO.Animations.GetAnimationDimensions(
-                    m.AnimIndex,
-                    m.GetGraphicForAnimation(),
-                    /*(byte) m.GetDirectionForAnimation()*/
-                    0,
-                    /*Mobile.GetGroupForAnimation(m, isParent:true)*/
-                    0,
-                    m.IsMounted,
-                    /*(byte) m.AnimIndex*/
-                    0,
-                    out int centerX,
-                    out int centerY,
-                    out int width,
-                    out int height
-                );
-
-                _lockedPosition = GetPosition(m, height, centerY);
+                // Same position used while it isn't locked (see Draw): any difference makes the nameplate move off
+                // the mouse as soon as it is over it, then back under it, and so on (fast flickering).
+                Point position = GetMobilePosition(m);
+                _lockedAnchor = GetMobileAnchor(m);
+                _lockedOffset = new Point(position.X - _lockedAnchor.X, position.Y - _lockedAnchor.Y);
             }
 
             base.OnMouseOver(x, y);
         }
 
+        /// <summary>
+        /// The mobile's walk-interpolated draw anchor. <see cref="Entity.RealScreenPosition"/> is relative to the
+        /// player, so a point kept across frames stays put on screen unless it is re-based on this anchor.
+        /// </summary>
+        private static Point GetMobileAnchor(Mobile m) => new(
+            (int)(m.RealScreenPosition.X + m.Offset.X),
+            (int)(m.RealScreenPosition.Y + m.Offset.Y - m.Offset.Z)
+        );
+
+        /// <summary>
+        /// World point the nameplate's footprint starts from this frame.
+        /// </summary>
+        private Point GetMobilePosition(Mobile m)
+        {
+            Client.Game.UO.Animations.GetAnimationDimensions(
+                m.AnimIndex,
+                m.GetGraphicForAnimation(),
+                0,
+                0,
+                m.IsMounted,
+                0,
+                out _,
+                out int centerY,
+                out _,
+                out int height
+            );
+
+            return GetPosition(m, height, centerY);
+        }
+
+        /// <summary>
+        /// World point the nameplate's footprint (plate plus <see cref="STACK_GAP"/>) starts from: the top of what the
+        /// mobile drew over itself (sprite, simple healthbar, name), or from its animation dimensions when it was not
+        /// drawn recently.
+        /// </summary>
         private Point GetPosition(Mobile m, int height, int centerY)
         {
+            // Tile center, where the sprite, simple healthbar and HP percentage are centered too.
+            int x = (int)(m.RealScreenPosition.X + m.Offset.X + 22);
+
+            if (m.TryGetOverheadStackTop(out int stackTopY))
+            {
+                return new Point(x, stackTopY);
+            }
+
             Point p = new(
-                (int)(m.RealScreenPosition.X + m.Offset.X + 22 + 5),
+                x,
                 (int)(m.RealScreenPosition.Y
                       + (m.Offset.Y - m.Offset.Z)
                       - (height + centerY + 15) * m.Scale
@@ -691,6 +731,9 @@ namespace ClassicUO.Game.UI.Gumps
                                   : 0
                       )
                     ));
+
+            // Leave room for the name/title drawn above the mobile ("Always show name/title above mobiles").
+            p.Y -= m.NameOverheadTextExtraHeight;
 
             return p;
         }
@@ -838,6 +881,9 @@ namespace ClassicUO.Game.UI.Gumps
                     return false;
                 }
 
+                // No plate until this draw places one: hidden or off-screen plates must not lift the HP percentage.
+                m.SetNamePlateDrawn(0);
+
                 if (NameOverHeadManager.HasSearchFilter)
                 {
                     string oplName = null;
@@ -876,34 +922,24 @@ namespace ClassicUO.Game.UI.Gumps
 
                 }
 
+                Point pos;
+
                 if (_positionLocked)
                 {
-                    x = _lockedPosition.X;
-                    y = _lockedPosition.Y;
+                    // The lock-time anchor keeps the plate where the mouse found it, so it is easy to click to target
+                    // while the player or the mobile walks.
+                    Point anchor = ProfileManager.CurrentProfile.NamePlateHoverFollowsMobile
+                        ? GetMobileAnchor(m)
+                        : _lockedAnchor;
+                    pos = new Point(anchor.X + _lockedOffset.X, anchor.Y + _lockedOffset.Y);
                 }
                 else
                 {
-                    Client.Game.UO.Animations.GetAnimationDimensions(
-                        m.AnimIndex,
-                        m.GetGraphicForAnimation(),
-                        /*(byte) m.GetDirectionForAnimation()*/
-                        0,
-                        /*Mobile.GetGroupForAnimation(m, isParent:true)*/
-                        0,
-                        m.IsMounted,
-                        /*(byte) m.AnimIndex*/
-                        0,
-                        out int centerX,
-                        out int centerY,
-                        out int width,
-                        out int height
-                    );
-
-                    Point pos = GetPosition(m, height, centerY);
-
-                    x = pos.X;
-                    y = pos.Y - m.NameOverheadTextExtraHeight;
+                    pos = GetMobilePosition(m);
                 }
+
+                x = pos.X;
+                y = pos.Y;
             }
             else if (SerialHelper.IsItem(LocalSerial))
             {
@@ -943,9 +979,12 @@ namespace ClassicUO.Game.UI.Gumps
                     + (bounds.Height >> 1);
             }
 
+            // Screen pixels the plate takes above its anchor; for a mobile, the gap below it is part of that footprint
+            // and what stacks above (overhead texts, HP percentage) adds its own gap on top.
+            int footprint = Height + GetNameOverhang(nameplateEntity) + (nameplateEntity is Mobile ? STACK_GAP : 0);
             Point p = Client.Game.Scene.Camera.WorldToScreen(new Point(x, y));
             x = p.X - (Width >> 1);
-            y = p.Y - (Height);// >> 1);
+            y = p.Y - footprint;
 
             Camera camera = Client.Game.Scene.Camera;
             x += camera.Bounds.X;
@@ -967,6 +1006,8 @@ namespace ClassicUO.Game.UI.Gumps
 
             X = x;
             Y = y;
+
+            (nameplateEntity as Mobile)?.SetNamePlateDrawn(footprint);
 
             Rectangle nameBounds = GetNamePlateBackgroundBounds(x, y);
             int cornerRadius = GetCornerRadius(nameBounds.Width, nameBounds.Height);
@@ -1021,7 +1062,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                         if (!_useSplitLayout)
                         {
-                            textY += 20;
+                            textY += NAME_BELOW_BARS_OFFSET;
                         }
                     }
                 }
@@ -1037,6 +1078,28 @@ namespace ClassicUO.Game.UI.Gumps
             bool result = _text.Draw(batcher, textX, textDrawY, textColor);
             DrawWordOfDeathIcon(batcher, textMobile, nameBounds, textDrawY);
             return result;
+        }
+
+        /// <summary>
+        /// How far the name is drawn below the plate's bounds: without the split layout, the player and party
+        /// members get all three resource bars filling the plate and the name under them.
+        /// </summary>
+        /// <returns>Pixels past the plate's bottom edge; 0 when the name is inside the plate.</returns>
+        private int GetNameOverhang(Entity entity)
+        {
+            if (_useSplitLayout || !ProfileManager.CurrentProfile.NamePlateHealthBar || entity is not Mobile m)
+            {
+                return 0;
+            }
+
+            if (m is not PlayerMobile && !World.Party.Contains(m.Serial))
+            {
+                return 0;
+            }
+
+            int textBottom = NAME_BELOW_BARS_OFFSET + 2 + (int)_textDrawOffset.Y + _text.Height;
+
+            return Math.Max(0, textBottom - Height);
         }
 
         private Rectangle GetResourceBarBounds(int x, int y, int barIndex, int barCount)

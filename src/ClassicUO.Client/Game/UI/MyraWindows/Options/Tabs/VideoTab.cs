@@ -3,6 +3,7 @@ using ClassicUO.Common;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Managers.Hotkeys;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Game.UI.MyraWindows.Options.Tabs.VisualEffects;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
@@ -40,9 +41,19 @@ public static class VideoTab
                 new SearchMetadata(TazLang.Get("mog_videotab_shadows_label"), Keywords: [TazLang.Get("mog_kw_shadow"), TazLang.Get("mog_kw_static"), TazLang.Get("mog_kw_terrain")])
             )
             .AddTab(
-                TazLang.Get("mog_videotab_visualeffects_label", "Visual Effects"),
+                TazLang.Get("mog_videotab_visualeffects_label"),
                 VisualEffectsTab.GetContent,
-                new SearchMetadata() // Empty metadata to disable search; profile editors don't render well in the results page.
+                new SearchMetadata(
+                    TazLang.Get("mog_videotab_visualeffects_label"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_overhead"),
+                        TazLang.Get("mog_kw_overlay"),
+                        TazLang.Get("mog_kw_postprocessing"),
+                        TazLang.Get("mog_kw_rule"),
+                        TazLang.Get("visualeffects_kw_effects")
+                    ]
+                )
             )
             .AddTab(
                 TazLang.Get("mog_videotab_misc_label"),
@@ -89,12 +100,14 @@ public static class VideoTab
             ),
             Option.HuePicker(
                 TazLang.Get("mog_tazuo_maingamewindowbackground"),
-                profile.MainWindowBackgroundHue,
-                newValue =>
-                {
-                    profile.MainWindowBackgroundHue = newValue;
-                    GameController.UpdateBackgroundHueShader();
-                },
+                new Accessor<ushort>(
+                    () => profile.MainWindowBackgroundHue,
+                    newValue =>
+                    {
+                        profile.MainWindowBackgroundHue = newValue;
+                        GameController.UpdateBackgroundHueShader();
+                    }
+                ),
                 new SearchMetadata(TazLang.Get("mog_tazuo_maingamewindowbackground"), Keywords: [TazLang.Get("mog_kw_main"), TazLang.Get("mog_kw_window"), TazLang.Get("mog_kw_background"), TazLang.Get("mog_kw_hue")])
             )
         );
@@ -133,23 +146,27 @@ public static class VideoTab
             ),
             Option.Checkbox(
                 TazLang.Get("mog_videotab_gamewindow_fullscreen"),
-                profile.WindowBorderless,
-                newValue =>
-                {
-                    profile.WindowBorderless = newValue;
-                    Client.Game.SetWindowBorderless(newValue);
-                },
+                new Accessor<bool>(
+                    () => profile.WindowBorderless,
+                    newValue =>
+                    {
+                        profile.WindowBorderless = newValue;
+                        Client.Game.SetWindowBorderless(newValue);
+                    }
+                ),
                 search: new SearchMetadata(TazLang.Get("mog_videotab_gamewindow_fullscreen"), Keywords: [TazLang.Get("mog_kw_fullscreen"), TazLang.Get("mog_kw_borderless")])
             ),
             Option.Checkbox(
                 TazLang.Get("video_borderless_window", "Borderless window (no title bar)"),
-                profile.BorderlessWindow,
-                newValue =>
-                {
-                    profile.BorderlessWindow = newValue;
-                    if (!profile.WindowBorderless)
-                        Client.Game.SetWindowBordered(!newValue);
-                },
+                new Accessor<bool>(
+                    () => profile.BorderlessWindow,
+                    newValue =>
+                    {
+                        profile.BorderlessWindow = newValue;
+                        if (!profile.WindowBorderless)
+                            Client.Game.SetWindowBordered(!newValue);
+                    }
+                ),
                 search: new SearchMetadata(TazLang.Get("video_borderless_window", "Borderless window (no title bar)"), Keywords: [TazLang.Get("mog_kw_borderless"), TazLang.Get("mog_kw_window")])
             ),
             Option.Checkbox(
@@ -207,8 +224,63 @@ public static class VideoTab
     private static IOptionSource GetZoomAndScalingSubTubContent() =>
         OptionsUi.Vertical(
             GetZoomSection(),
-            GetScalingSection()
+            GetScalingSection(),
+            GetItemClickPaddingSection()
         ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_zoom_label"), Tags: [TazLang.Get("mog_kw_zoom"), TazLang.Get("mog_kw_scale")]));
+
+    /// <summary>
+    ///     Sliders widening the clickable area around item art, in screen pixels. 0 is the
+    ///     pixel-perfect hit test.
+    /// </summary>
+    private static OptionFragment GetItemClickPaddingSection()
+    {
+        Profile profile = ProfileManager.CurrentProfile;
+
+        return OptionsUi.VisualContainer(
+            new VisualContainerProps { LabelText = TazLang.Get("mog_videotab_clickpadding_label") },
+            Option.Slider(
+                TazLang.Get("mog_videotab_clickpadding_containers"),
+                0,
+                Profile.MaxItemClickPadding,
+                new Accessor<float>(
+                    () => profile.ItemClickPaddingContainers,
+                    f =>
+                    {
+                        profile.ItemClickPaddingContainers = (int)f;
+                        ItemGump.RefreshClickPadding();
+                    }
+                ),
+                search: new SearchMetadata(
+                    TazLang.Get("mog_videotab_clickpadding_containers"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_click"),
+                        TazLang.Get("mog_kw_padding"),
+                        TazLang.Get("mog_kw_container"),
+                        TazLang.Get("mog_kw_trade")
+                    ]
+                )
+            ),
+            Option.Slider(
+                TazLang.Get("mog_videotab_clickpadding_ground"),
+                0,
+                Profile.MaxItemClickPadding,
+                new Accessor<float>(
+                    () => profile.ItemClickPaddingGround,
+                    f => profile.ItemClickPaddingGround = (int)f
+                ),
+                search: new SearchMetadata(
+                    TazLang.Get("mog_videotab_clickpadding_ground"),
+                    Keywords:
+                    [
+                        TazLang.Get("mog_kw_click"),
+                        TazLang.Get("mog_kw_padding"),
+                        TazLang.Get("mog_kw_ground")
+                    ]
+                )
+            )
+        );
+    }
 
     private static OptionFragment GetZoomSection()
     {
@@ -278,9 +350,12 @@ public static class VideoTab
             label,
             new Accessor<bool>(() => ProfileManager.CurrentProfile.EnableMousewheelScaleZoom),
             tooltip,
+            // Labelled with the caption actually rendered, binding and all: the highlight cue matches
+            // a widget by its visible name, so the undecorated string found nothing to point at. It
+            // stays a keyword, so the generic phrasing still matches.
             new SearchMetadata(
-                TazLang.Get("mog_videotab_zoom_zoomwheel_no_hotkey"),
-                Keywords: [TazLang.Get("mog_kw_wheel")]
+                label,
+                Keywords: [TazLang.Get("mog_kw_wheel"), TazLang.Get("mog_videotab_zoom_zoomwheel_no_hotkey")]
             )
         );
     }
@@ -420,9 +495,8 @@ public static class VideoTab
                 ),
                 Option.ComboBox(
                     TazLang.Get("mog_videotab_lighting_lighttype"),
-                    profile.LightLevelType,
+                    new Accessor<int>(() => profile.LightLevelType),
                     [TazLang.Get("mog_videotab_lighting_lighttype_absolute"), TazLang.Get("mog_videotab_lighting_lighttype_minimum")],
-                    i => profile.LightLevelType = i,
                     search: new SearchMetadata(TazLang.Get("mog_videotab_lighting_lighttype"), Keywords: [TazLang.Get("mog_kw_type")])
                 )
             ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_lighting_label"), Tags: [TazLang.Get("mog_kw_light")], Keywords: [TazLang.Get("mog_kw_custom")])),
@@ -556,13 +630,15 @@ public static class VideoTab
                 ),
                 Option.ComboBox(
                     TazLang.Get("mog_videotab_misc_postprocessingeffecttype"),
-                    profile.PostProcessingType,
+                    new Accessor<int>(
+                        () => profile.PostProcessingType,
+                        i =>
+                        {
+                            profile.PostProcessingType = (ushort)i;
+                            GameScene.Instance?.SetPostProcessingSettings();
+                        }
+                    ),
                     ["point", "linear", "anisotropic", "xbr", "fsr"],
-                    i =>
-                    {
-                        profile.PostProcessingType = (ushort)i;
-                        GameScene.Instance?.SetPostProcessingSettings();
-                    },
                     search: new SearchMetadata(TazLang.Get("mog_videotab_misc_postprocessingeffecttype"), Keywords: [TazLang.Get("mog_kw_type")])
                 )
             ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_misc_label"), [TazLang.Get("mog_kw_postprocessing")], [TazLang.Get("mog_kw_post"), TazLang.Get("mog_kw_process")])),
@@ -577,9 +653,8 @@ public static class VideoTab
                 ),
                 Option.ComboBox(
                     TazLang.Get("mog_general_cottype"),
-                    ProfileManager.GlobalSettings.CircleOfTransparencyType,
+                    new Accessor<int>(() => ProfileManager.GlobalSettings.CircleOfTransparencyType),
                     [TazLang.Get("mog_general_cottypeoptfull"), TazLang.Get("mog_general_cottypeoptgrad"), TazLang.Get("mog_general_cottypeoptmodern")],
-                    i => ProfileManager.GlobalSettings.CircleOfTransparencyType = i,
                     search: new SearchMetadata(TazLang.Get("mog_general_cottype"), Keywords: [TazLang.Get("mog_kw_cot"), TazLang.Get("mog_kw_type")])
                 )
             ).WithSearch(new SearchMetadata(TazLang.Get("mog_videotab_misc_label"), [TazLang.Get("mog_kw_misc")], [TazLang.Get("mog_kw_cot"), TazLang.Get("mog_kw_circle")])),

@@ -67,7 +67,25 @@ namespace ClassicUO.Game.Managers
         )
         {
             if (string.IsNullOrEmpty(text))
+                return;
+
+            // This method, as well as some consumers of the RawMessageReceived event, mutate MT-only state.
+            // Have to use dispatch here, or, alternatively, modify everything we touch to be thread-safe.
+            if (!MainThreadQueue.IsMainThread)
             {
+                MainThreadQueue.EnqueueAction(() => HandleMessage(
+                    parent,
+                    text,
+                    name,
+                    hue,
+                    type,
+                    font,
+                    textType,
+                    unicode,
+                    lang,
+                    skipEventTrigger
+                ));
+
                 return;
             }
 
@@ -156,14 +174,10 @@ namespace ClassicUO.Game.Managers
                         {
                             if (currentProfile != null && currentProfile.EnabledSpellFormat && !string.IsNullOrWhiteSpace(currentProfile.SpellDisplayFormat))
                             {
-                                var sb = new ValueStringBuilder(currentProfile.SpellDisplayFormat.AsSpan());
-                                {
-                                    sb.Replace("{power}".AsSpan(), spell.PowerWords.AsSpan());
-                                    sb.Replace("{spell}".AsSpan(), spell.GetLocalizedName().AsSpan());
-
-                                    text = sb.ToString().Trim();
-                                }
-                                sb.Dispose();
+                                text = currentProfile.SpellDisplayFormat
+                                    .Replace("{power}", spell.PowerWords, StringComparison.Ordinal)
+                                    .Replace("{spell}", spell.GetLocalizedName(), StringComparison.Ordinal)
+                                    .Trim();
                             }
 
                             //server hue color per default if not enabled
@@ -273,8 +287,8 @@ namespace ClassicUO.Game.Managers
                             }
                         }
 
-                        if (parent is Mobile && MessageTypeFilter.IsEnabled(currentProfile.DisabledOverheadMessageTypes, type))                        
-                            break;                        
+                        if (parent is Mobile && MessageTypeFilter.IsEnabled(currentProfile.DisabledOverheadMessageTypes, type))
+                            break;
 
                         parent.AddMessage(msg);
 

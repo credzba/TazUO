@@ -16,6 +16,12 @@ namespace ClassicUO.Game.UI.MyraWindows;
 public static class MyraStyle
 {
     public const int STANDARD_SPACING = 3;
+
+    /// <summary>
+    /// Hint text - counts, match explanations, anything subordinate to the thing it annotates -
+    /// is drawn at this fraction of the UI font so it reads as an aside rather than as content.
+    /// </summary>
+    public const float HINT_FONT_SCALE = 0.7f;
     public const int STANDARD_BORDER_ALPHA = 125;
 
     /// <summary>
@@ -24,6 +30,18 @@ public static class MyraStyle
     /// </summary>
     public static Color GridBorderColor => MyraTheme.Current.PanelBorder;
     public static SpriteFontBase UiFont => _uiFont;
+
+    /// <summary>Font size offset that renders hint text at <see cref="HINT_FONT_SCALE"/> of the UI font.</summary>
+    public static int HintFontSizeOffset => FontSizeOffsetFor(HINT_FONT_SCALE);
+
+    /// <summary>
+    /// The offset that renders text at a fraction of the UI font, so a caller can ask for a size
+    /// relative to whatever the user has configured rather than a fixed one.
+    /// </summary>
+    /// <param name="scale">Fraction of the UI font size; 1 is the UI font itself.</param>
+    /// <returns>The offset to pass to <see cref="GetUiFont" />.</returns>
+    /// <remarks>Font sizes are whole numbers, so the result of a small scale change may round away.</remarks>
+    public static int FontSizeOffsetFor(float scale) => -(int)MathF.Round(UiFontSize * (1f - scale));
 
     public static int UiFontSize => ProfileManager.CurrentProfile == null ? 16 : ProfileManager.CurrentProfile.OptionsFontSize;
     public static SpriteFontBase GetUiFont(int sizeOffset) =>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 using System;
+using System.Threading.Tasks;
 using ClassicUO.Common.Enums;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
@@ -179,18 +180,36 @@ internal static class GameActions
         return true;
     }
 
+    /// <param name="page">
+    /// Legacy page index from the options gump this window replaced. The indices have no counterpart
+    /// in the current layout, so it is ignored; use <see cref="ShowNewOptionsGump(string[])"/> to open
+    /// at a known location.
+    /// </param>
     internal static void OpenSettings(World world, int page = 0) => ShowNewOptionsGump();
 
     /// <summary>
-    /// Creates or opens the options window
+    /// Creates or opens the options window, optionally navigating straight to a location within it
     /// </summary>
-    public static void ShowNewOptionsGump()
+    /// <param name="openAt">
+    /// Breadcrumb segments to open at, outermost first, e.g. <c>Video</c>, <c>Lighting</c>. Segments
+    /// past the deepest navigable boundary are ignored. Pass nothing to leave the window where it is.
+    /// </param>
+    public static void ShowNewOptionsGump(params string[] openAt)
     {
         NewOptionsWindow existing = UIManager.GetGump<NewOptionsWindow>();
+
         if (existing == null)
-            UIManager.Add(new NewOptionsWindow());
+        {
+            existing = new NewOptionsWindow();
+            UIManager.Add(existing);
+        }
         else
+        {
             existing.BringOnTop();
+        }
+
+        if (openAt is { Length: > 0 })
+            existing.NavigateTo(openAt);
     }
 
     internal static void OpenStatusBar(World world)
@@ -398,14 +417,38 @@ internal static class GameActions
         MapWebServerManager server = MapWebServerManager.Instance;
 
         if (!server.IsRunning)
-            _ = server.Start();
+            _ = StartWebMapAndOpenBrowser(server);
+        else
+            OpenWebMapBrowser(server);
+    }
+
+    // Start is async because a client that cannot bind the port joins another client's
+    // server instead; the browser is told this client's ID so the page can tell whether it
+    // is the hosting client's viewer or a joined (remote) client's viewer.
+    private static async Task StartWebMapAndOpenBrowser(MapWebServerManager server)
+    {
+        try
+        {
+            await server.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to start web map server: {ex.Message}");
+        }
+
+        OpenWebMapBrowser(server);
+    }
+
+    private static void OpenWebMapBrowser(MapWebServerManager server)
+    {
+        string url = $"http://localhost:{server.Port}?self={Uri.EscapeDataString(server.ClientId)}";
 
         // Open browser
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
-                FileName = $"http://localhost:{server.Port}",
+                FileName = url,
                 UseShellExecute = true
             });
         }
@@ -421,10 +464,10 @@ internal static class GameActions
     /// <returns>False if no chat was open</returns>
     internal static bool CloseChat()
     {
-        Gump g = UIManager.GetGump<ChatGump>();
-        if (g != null)
+        ChatWindow window = UIManager.GetGump<ChatWindow>();
+        if (window != null)
         {
-            g.Dispose();
+            window.Dispose();
             return true;
         }
         return false;
@@ -434,16 +477,16 @@ internal static class GameActions
     {
         if (world.ChatManager.ChatIsEnabled == ChatStatus.Enabled)
         {
-            ChatGump chatGump = UIManager.GetGump<ChatGump>();
+            ChatWindow chatWindow = UIManager.GetGump<ChatWindow>();
 
-            if (chatGump == null)
+            if (chatWindow == null)
             {
-                UIManager.Add(new ChatGump(world));
+                UIManager.Add(new ChatWindow(world));
             }
             else
             {
-                chatGump.SetInScreen();
-                chatGump.BringOnTop();
+                chatWindow.SetInScreen();
+                chatWindow.BringOnTop();
             }
         }
         else if (world.ChatManager.ChatIsEnabled == ChatStatus.EnabledUserRequest)
@@ -600,10 +643,15 @@ internal static class GameActions
         Socket.Send_AttackRequest(serial);
     }
 
-    internal static void QueueOpenCorpse(uint serial, bool ownCorpse = false) =>
+    internal static void QueueOpenCorpse(uint serial, bool ownCorpse = false)
+    {
+        bool opened = false;
+
         ObjectActionQueue.Instance.Enqueue(
             new ObjectActionQueueItem(() =>
             {
+                opened = false;
+
                 if (serial == 0)
                     return;
 
@@ -613,11 +661,20 @@ internal static class GameActions
                     item.IsCorpse &&
                     item.Distance <= ProfileManager.CurrentProfile.AutoOpenCorpseRange
                    )
+                {
                     ObjectActionQueueItem.DoubleClick(serial).Action(); // Using the 'Action' here to remain DRY.
-            }),
+                    opened = true;
+                }
+            })
+            {
+                // A corpse that was too far (or gone) was never opened, so don't start the shared
+                // object delay; letting the queue drain to the next corpse this same tick.
+                TriggersGlobalCooldown = () => opened
+            },
             ownCorpse ? ActionPriority.Immediate :
                 World.Instance.Player.ManualOpenedCorpses.Contains(serial) ? ActionPriority.ManualUseItem : ActionPriority.OpenCorpse
         );
+    }
 
     internal static void DoubleClickQueued(uint serial) => ObjectActionQueue.Instance.Enqueue(ObjectActionQueueItem.DoubleClick(serial), ActionPriority.UseItem);
 
@@ -947,13 +1004,19 @@ internal static class GameActions
             int amount = Client.Game.UO.GameCursor.ItemHold.Enabled ? Client.Game.UO.GameCursor.ItemHold.Amount : -1;
             ScriptRecorder.Instance.RecordDragDrop(sourceSerial, container, amount, x, y);
 
-            Client.Game.UO.GameCursor.ItemHold.Enabled = false;
-            Client.Game.UO.GameCursor.ItemHold.Dropped = true;
+            // Only mirror the drop onto the hold when we were actually holding the item. Forced
+            // drops sent by the move queue never populate ItemHold, and marking a stale hold as
+            // dropped would make the deny handler treat unrelated rejections as manual moves.
+            if (Client.Game.UO.GameCursor.ItemHold.Enabled)
+            {
+                Client.Game.UO.GameCursor.ItemHold.Enabled = false;
+                Client.Game.UO.GameCursor.ItemHold.Dropped = true;
+            }
 
             if (ProfileManager.CurrentProfile.QueueManualItemMoves && !force)
             {
                 Client.Game.UO.GameCursor.ItemHold.Clear();
-                ObjectActionQueue.Instance.Enqueue(new MoveRequest(serial, container, (ushort)amount, x, y, z).ToObjectActionQueueItem(), ActionPriority.MoveItem);
+                ObjectActionQueue.Instance.Enqueue(new MoveRequest(serial, container, (ushort)amount, x, y, z).ToObjectActionQueueItem(), ActionPriority.ManualMoveItem);
                 return;
             }
 
@@ -1232,9 +1295,12 @@ internal static class GameActions
     /// <param name="name">Can be a partial match</param>
     internal static bool CastSpellByName(string name, bool partialMatch = true)
     {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
         name = name.Trim();
 
-        if (!string.IsNullOrEmpty(name) && SpellDefinition.TryGetSpellFromName(name, out SpellDefinition spellDef, partialMatch))
+        if (SpellDefinition.TryGetSpellFromName(name, out SpellDefinition spellDef, partialMatch))
         {
             // Record action for script recording
             ScriptRecorder.Instance.RecordCastSpell(name);
@@ -1257,6 +1323,11 @@ internal static class GameActions
     {
         if (world == null)
             return;
+
+        // Logout can be a request the server answers later, leaving the game scene (and therefore the
+        // macro tick) alive for a while. Stop here instead of letting a macro keep firing actions while
+        // the character is on its way out.
+        world.Macros.StopExecution();
 
         // The player or profile can already be gone when the confirmation is answered during
         // teardown (or a script calls this from outside the game); skip the snapshot then.

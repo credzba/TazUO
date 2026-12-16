@@ -47,9 +47,8 @@ namespace ClassicUO.Game.GameObjects
         private ushort _animationRepeateMode = 1;
         private ushort _animationRepeatModeCount = 1;
 
-        // Smooths the per-frame animation offset that anchors overhead text so it doesn't jitter (-1 = uninitialized).
-        private float _smoothedTextAnimOffset = -1f;
-        private uint _lastTextCoordUpdate;
+        // Smooths the per-frame animation offset that anchors overhead text so it doesn't jitter.
+        private OverheadAnchorSmoother _textAnimSmoother;
 
         public Mobile(World world, uint serial) : base(world, serial)
         {
@@ -60,6 +59,11 @@ namespace ClassicUO.Game.GameObjects
         public Mobile(World world) : base(world, 0) { }
 
         private readonly Item[] _equippedLayers = new Item[30];
+
+        /// <summary>Serial bit the death packet sets on a mobile kept alive for its death animation.</summary>
+        private const uint DYING_SERIAL_FLAG = 0x80000000;
+
+        private Item _deathCorpse;
 
         public override void NameUpdated()
         {
@@ -95,6 +99,16 @@ namespace ClassicUO.Game.GameObjects
             base.Remove(item);
         }
 
+        /// <summary>
+        /// Finds the item equipped on <paramref name="layer"/>. While the death animation plays, an empty
+        /// layer falls back to the corpse's equipment.
+        /// </summary>
+        /// <param name="layer">Layer to look up.</param>
+        /// <returns>The equipped item, or <c>null</c> when the layer is empty.</returns>
+        /// <remarks>
+        /// Servers move the equipment into the corpse before sending the death packet, so the dying mobile would
+        /// otherwise animate naked while the corpse, which holds the clothes, stays hidden until the animation ends.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override Item FindItemByLayer(Layer layer)
         {
@@ -102,9 +116,34 @@ namespace ClassicUO.Game.GameObjects
             if (index > 0 && index < _equippedLayers.Length)
             {
                 Item cached = _equippedLayers[index];
-                return cached != null && !cached.IsDestroyed ? cached : null;
+
+                if (cached != null && !cached.IsDestroyed)
+                    return cached;
+
+                return IsDying ? GetDeathCorpse()?.FindItemByLayer(layer) : null;
             }
             return null;
+        }
+
+        /// <summary>Whether this is the leftover of a dead mobile that is still playing its death animation.</summary>
+        public bool IsDying => (Serial & DYING_SERIAL_FLAG) != 0;
+
+        /// <summary>
+        /// Whether there is equipment to draw: the mobile's own, or its corpse's while dying.
+        /// Use instead of <see cref="LinkedObject.IsEmpty"/> when deciding whether to draw equipment layers.
+        /// </summary>
+        public bool HasDrawableEquipment => !IsEmpty || (IsDying && GetDeathCorpse() != null);
+
+        /// <summary>
+        /// Resolves the corpse linked to this dying mobile. Cached once found; until the corpse arrives from the
+        /// server it is looked up again on each call, which only lasts a few frames.
+        /// </summary>
+        private Item GetDeathCorpse()
+        {
+            if (_deathCorpse == null || _deathCorpse.IsDestroyed)
+                _deathCorpse = World.CorpseManager.GetCorpseObject(Serial);
+
+            return _deathCorpse;
         }
 
         public Item Backpack => FindItemByLayer(Layer.Backpack);
@@ -1118,6 +1157,21 @@ namespace ClassicUO.Game.GameObjects
             int alwaysHP = ProfileManager.CurrentProfile.MobileHPShowWhen;
             int mode = ProfileManager.CurrentProfile.MobileHPType;
 
+            bool hitsShown = health
+                && HitsTexture != null
+                && mode != 1
+                && (alwaysHP >= 1 && Hits != HitsMax || alwaysHP == 0);
+
+            if (TryGetOverheadTextBottom(hitsShown, out int textBottomY))
+            {
+                // The bottom already clears the nameplate, so no space is reserved for it. Reserving it and moving the
+                // anchor down to compensate only cancels out at zoom 1: overheads drawn unscaled rebuild their anchor
+                // from that offset and slide onto the nameplate when zoomed in.
+                PlaceTexts(last, new Point(RealScreenPosition.X + (int)Offset.X + 22, textBottomY), 0);
+
+                return;
+            }
+
             Point p = RealScreenPosition;
 
             if (IsGargoyle && IsFlyingAnimationEnabled)
@@ -1147,7 +1201,7 @@ namespace ClassicUO.Game.GameObjects
 
             // height/centerY change every animation frame and bounce the text; smooth the anchor so it glides instead of jumping.
             int targetAnimOffset = height + centerY + 8;
-            int smoothedAnimOffset = SmoothTextAnimOffset(targetAnimOffset);
+            int smoothedAnimOffset = _textAnimSmoother.Step(targetAnimOffset);
 
             p.X += (int)Offset.X + 22;
             p.Y += (int)(Offset.Y - Offset.Z - smoothedAnimOffset);
@@ -1158,16 +1212,22 @@ namespace ClassicUO.Game.GameObjects
                 p.Y -= Constants.OBJECT_HANDLES_GUMP_HEIGHT;
             }
 
-            if (
-                health
-                && HitsTexture != null
-                && mode != 1
-                && (alwaysHP >= 1 && Hits != HitsMax || alwaysHP == 0)
-            )
+            if (hitsShown)
             {
                 p.Y -= HitsTexture.Height;
             }
 
+            PlaceTexts(last, p, offY);
+        }
+
+        /// <summary>
+        /// Stacks the overhead texts upward from <paramref name="anchor"/>, newest at the bottom.
+        /// </summary>
+        /// <param name="last">Newest text; earlier ones are reached through <c>Previous</c>.</param>
+        /// <param name="anchor">World point the texts are centered on and stacked up from.</param>
+        /// <param name="offY">Space already taken above the anchor before the first text.</param>
+        private void PlaceTexts(TextObject last, Point anchor, int offY)
+        {
             for (; last != null; last = (TextObject)last.Previous)
             {
                 if (last.TextBox != null && !last.TextBox.IsDisposed)
@@ -1180,38 +1240,12 @@ namespace ClassicUO.Game.GameObjects
                     last.OffsetY = offY;
                     offY += last.TextBox.Height;
 
-                    last.RealScreenPosition.X = p.X - (last.TextBox.Width >> 1);
-                    last.RealScreenPosition.Y = p.Y - offY;
+                    last.RealScreenPosition.X = anchor.X - (last.TextBox.Width >> 1);
+                    last.RealScreenPosition.Y = anchor.Y - offY;
                 }
             }
 
             FixTextCoordinatesInScreen();
-        }
-
-        // Frame-rate independent exponential smoothing of the text anchor offset; advances at most once per game tick.
-        private int SmoothTextAnimOffset(int target)
-        {
-            // First use or a large jump (mount/dismount, morph, graphic swap): snap instead of sliding across the gap.
-            if (_smoothedTextAnimOffset < 0f || Math.Abs(target - _smoothedTextAnimOffset) > 40f)
-            {
-                _smoothedTextAnimOffset = target;
-                _lastTextCoordUpdate = Time.Ticks;
-                return target;
-            }
-
-            uint now = Time.Ticks;
-            float dt = (now - _lastTextCoordUpdate) / 1000f;
-
-            if (dt > 0f)
-            {
-                // ~200ms to converge; higher speed = snappier, lower = smoother.
-                const float SPEED = 12f;
-                float t = 1f - MathF.Exp(-SPEED * dt);
-                _smoothedTextAnimOffset += (target - _smoothedTextAnimOffset) * t;
-                _lastTextCoordUpdate = now;
-            }
-
-            return (int)MathF.Round(_smoothedTextAnimOffset);
         }
 
         public override void CheckGraphicChange(byte animIndex = 0)
@@ -1299,6 +1333,7 @@ namespace ClassicUO.Game.GameObjects
 
             ClearSteps();
             Array.Clear(_equippedLayers, 0, _equippedLayers.Length);
+            _deathCorpse = null;
 
             base.Destroy();
 
