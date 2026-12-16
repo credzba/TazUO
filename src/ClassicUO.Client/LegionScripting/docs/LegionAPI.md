@@ -14,7 +14,7 @@ All methods, properties, enums, etc need to pre prefaced with `API.` for example
 :::
 
 
-*This was generated on `10/30/26`.*
+*This was generated on `12/15/26`.*
 
 ## Properties
 ### `Events`
@@ -4113,7 +4113,7 @@ API.GetPersistentVar("TotalKills", "0", API.PersistentVar.Char)
 
 ### MarkTile
 `(x, y, hue, map, label)`
- Mark a tile with a specific hue and optional text label.
+Mark a tile with a specific hue and optional text label.
 
 **Parameters:**
 

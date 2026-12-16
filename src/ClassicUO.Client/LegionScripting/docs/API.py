@@ -4083,8 +4083,7 @@ def GetPersistentVar(name: "str", defaultValue: "str", scope: "PersistentVar") -
 
 def MarkTile(x: "int", y: "int", hue: "int", map: "int" = -1, label: "str" = None) -> None:
     """
-     Mark a tile with a specific hue and optional text label.
-    
+    Mark a tile with a specific hue and optional text label.
     """
     pass
 
