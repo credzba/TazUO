@@ -42,8 +42,6 @@ namespace ClassicUO.Configuration
 
         [JsonPropertyName("ultimaonlinedirectory")] public string UltimaOnlineDirectory { get; set; } = "";
 
-        [JsonPropertyName("override_directory")] public string OverrideDirectory { get; set; } = "";
-
         /// <summary>
         ///     Gets <see cref="UltimaOnlineDirectory"/> as an absolute path, resolving a relative value against
         ///     <see cref="CUOEnviroment.ExecutablePath"/> rather than the process working directory so file lookups
@@ -147,18 +145,6 @@ namespace ClassicUO.Configuration
             return Path.IsPathRooted(CustomSettingsFilepath)
                 ? CustomSettingsFilepath
                 : Path.Combine(CUOEnviroment.ExecutablePath, CustomSettingsFilepath);
-        }
-
-        public static string ResolveOverrideDirectory()
-        {
-            string directory = GlobalSettings?.OverrideDirectory;
-
-            if (string.IsNullOrWhiteSpace(directory))
-            {
-                return null;
-            }
-
-            return Path.IsPathRooted(directory) ? directory : Path.Combine(CUOEnviroment.ExecutablePath, directory);
         }
 
         public void Save()

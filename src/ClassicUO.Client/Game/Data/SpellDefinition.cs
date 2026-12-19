@@ -152,18 +152,6 @@ namespace ClassicUO.Game.Data
             {
                 LoadSpellsFromFile(world, path);
             }
-
-            string overrideDirectory = Settings.ResolveOverrideDirectory();
-
-            if (!string.IsNullOrEmpty(overrideDirectory))
-            {
-                path = Path.Combine(overrideDirectory, "spelldef.json");
-
-                if (File.Exists(path))
-                {
-                    LoadSpellsFromFile(world, path);
-                }
-            }
         }
 
         private static void LoadSpellsFromFile(World world, string path)

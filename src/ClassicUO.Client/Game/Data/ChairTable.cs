@@ -21,17 +21,17 @@ namespace ClassicUO.Game.Data
                 Directory.CreateDirectory(path);
             }
 
-            // A server pack can ship its own chair table (relative to the override directory).
+            // A server profile can point at a chair table shipped in the UO data directory.
             if (ServerProfile.ChairsEnabled)
             {
-                string overrideDirectory = Settings.ResolveOverrideDirectory();
-                string packFile = !string.IsNullOrEmpty(overrideDirectory)
-                    ? Path.Combine(overrideDirectory, ServerProfile.Current?.Chairs?.File ?? "chair.txt")
-                    : null;
+                string profileFile = ServerProfile.Current?.Chairs?.File ?? "chair.txt";
+                string profilePath = Path.IsPathRooted(profileFile)
+                    ? profileFile
+                    : Path.Combine(Settings.GlobalSettings.ResolvedUltimaOnlineDirectory, profileFile);
 
-                if (packFile != null && File.Exists(packFile) && TryLoad(packFile))
+                if (File.Exists(profilePath) && TryLoad(profilePath))
                 {
-                    Log.Info($"[ChairTable] Loaded chair table from server pack: {packFile}");
+                    Log.Info($"[ChairTable] Loaded chair table from server profile: {profilePath}");
                     return;
                 }
             }

@@ -10,16 +10,15 @@ using System.Text.Json.Serialization;
 namespace ClassicUO.Configuration
 {
     /// <summary>
-    /// Data-driven description of the server-specific customizations shipped in an override
-    /// directory (server pack). Loaded once at startup from &lt;override_directory&gt;/server_profile.json.
-    /// All client implementations consume the same schema; sections a client does not implement
-    /// are ignored with a warning.
+    /// Data-driven description of server-specific customizations shipped in the UO data directory.
+    /// Loaded once at startup from &lt;UO-Dir&gt;/server_profile.json. All client implementations consume
+    /// the same schema; sections a client does not implement are ignored with a warning.
     /// </summary>
     public class ServerProfile
     {
         private static readonly HashSet<string> _knownRootProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "profileVersion", "name", "assetPaths", "features", "spellSchools",
+            "profileVersion", "name", "features", "spellSchools",
             "containers", "containerGraphics", "mounts", "chairs", "paperdoll", "cursor", "reagents", "strings"
         };
 
@@ -27,7 +26,6 @@ namespace ClassicUO.Configuration
 
         [JsonPropertyName("profileVersion")] public int ProfileVersion { get; set; } = 1;
         [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
-        [JsonPropertyName("assetPaths")] public string[] AssetPaths { get; set; }
         [JsonPropertyName("features")] public ServerProfileFeatures Features { get; set; } = new ServerProfileFeatures();
         [JsonPropertyName("spellSchools")] public List<ServerSpellSchool> SpellSchools { get; set; } = new List<ServerSpellSchool>();
         [JsonPropertyName("containers")] public List<ServerContainerInfo> Containers { get; set; } = new List<ServerContainerInfo>();
@@ -67,38 +65,6 @@ namespace ClassicUO.Configuration
             }
 
             return null;
-        }
-
-        public static string[] ResolveAssetPaths(string overrideDirectory, string[] configuredPaths)
-        {
-            if (string.IsNullOrEmpty(overrideDirectory))
-            {
-                return null;
-            }
-
-            if (configuredPaths == null || configuredPaths.Length == 0)
-            {
-                return new[] { overrideDirectory };
-            }
-
-            var resolved = new List<string>(configuredPaths.Length);
-
-            foreach (string path in configuredPaths)
-            {
-                if (string.IsNullOrEmpty(path))
-                {
-                    continue;
-                }
-
-                resolved.Add(Path.IsPathRooted(path) ? path : Path.Combine(overrideDirectory, path));
-            }
-
-            if (resolved.Count == 0)
-            {
-                resolved.Add(overrideDirectory);
-            }
-
-            return resolved.ToArray();
         }
 
         public static bool TryParseHexUShort(string value, out ushort result)
@@ -170,17 +136,17 @@ namespace ClassicUO.Configuration
             return _containerGumpCache.TryGetValue(graphic, out gumpGraphic);
         }
 
-        public static ServerProfile Load(string overrideDirectory)
+        public static ServerProfile Load(string uoDirectory)
         {
             Current = null;
             _containerGumpCache = null;
 
-            if (string.IsNullOrEmpty(overrideDirectory))
+            if (string.IsNullOrEmpty(uoDirectory))
             {
                 return null;
             }
 
-            string path = Path.Combine(overrideDirectory, "server_profile.json");
+            string path = Path.Combine(uoDirectory, "server_profile.json");
 
             if (!File.Exists(path))
             {
