@@ -740,7 +740,18 @@ namespace ClassicUO.Game.Scenes
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static bool IsFoliageVisibleAtSeason(ref StaticTiles itemData, Season season) => !(itemData.IsFoliage && !itemData.IsMultiMovable && season >= Season.Winter);
+        internal static bool IsFoliageVisibleAtSeason(
+            ref StaticTiles itemData, ushort graphic, Season season, bool seasonalGraphics)
+        {
+            if (!itemData.IsFoliage || itemData.IsMultiMovable || season < Season.Winter)
+            {
+                return true;
+            }
+
+            return seasonalGraphics && season == Season.Winter && graphic is
+                0x0CD7 or 0x0CD9 or 0xA604 or 0xA605 or // cedar needles
+                >= 0x30A6 and <= 0x30AE;                // tall pine canopy
+        }
 
         private bool HasSurfaceOverhead(Entity obj)
         {
@@ -824,7 +835,7 @@ namespace ClassicUO.Game.Scenes
                 }
                 else if (SelectedObject.Object is GameObject prev)
                 {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
+                    if (IsSelectionInFront(obj, prev))
                     {
                         SelectedObject.Object = obj;
                     }
@@ -843,6 +854,25 @@ namespace ClassicUO.Game.Scenes
             {
                 renderList.Add(obj);
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="candidate"/> is drawn in front of <paramref name="current"/> where both contain
+        /// the mouse.
+        /// </summary>
+        /// <remarks>
+        /// Land against an object compares draw depths: land sits in a lower band than what stands on it, and a
+        /// corpse is drawn forward over the rows in front of it, so tile depth alone lets the next row's land take
+        /// clicks on the corpse. Other pairs keep the tile depth order.
+        /// </remarks>
+        private static bool IsSelectionInFront(GameObject candidate, GameObject current)
+        {
+            if ((candidate is Land) != (current is Land))
+            {
+                return candidate.CalculateSelectionDepthZ() >= current.CalculateSelectionDepthZ();
+            }
+
+            return candidate.CalculateDepthZ() >= current.CalculateDepthZ();
         }
 
         /// <summary>
@@ -1075,7 +1105,8 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            if (!IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!IsFoliageVisibleAtSeason(
+                                ref itemData, staticc.Graphic, _world.Season, _world.ClientFeatures.SeasonalGraphics))
                             {
                                 continue;
                             }
@@ -1319,7 +1350,8 @@ namespace ClassicUO.Game.Scenes
                                 UpdateObjectHandles(item, useObjectHandles);
                             }
 
-                            if (!item.IsMulti && !IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!item.IsMulti && !IsFoliageVisibleAtSeason(
+                                ref itemData, item.Graphic, _world.Season, _world.ClientFeatures.SeasonalGraphics))
                             {
                                 continue;
                             }

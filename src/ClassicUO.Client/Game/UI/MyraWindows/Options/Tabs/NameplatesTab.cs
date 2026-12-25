@@ -13,7 +13,6 @@ using ClassicUO.Game.UI.MyraWindows.Widgets.HotkeyInput;
 using ClassicUO.Utility;
 using Myra.Graphics2D;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 using SDL3;
 
 namespace ClassicUO.Game.UI.MyraWindows.Options.Tabs;
@@ -583,7 +582,7 @@ public static class NameplatesTab
         {
             accessor.Set(value);
             NamePlatePresets.SetCustom(profile);
-        });
+        }, accessor.Scope);
     }
 
     private sealed class PresetSelector : ComboView

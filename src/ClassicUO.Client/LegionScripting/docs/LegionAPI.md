@@ -14,7 +14,7 @@ All methods, properties, enums, etc need to pre prefaced with `API.` for example
 :::
 
 
-*This was generated on `12/15/26`.*
+*This was generated on `12/24/26`.*
 
 ## Properties
 ### `Events`
@@ -2567,7 +2567,7 @@ API.ReplyGump(1, 0x555, [100], [(0, "text input")])
 | `switches` | `IEnumerable<int>` | ✅ Yes | Optional for some gump responses |
 | `entries` | `IEnumerable<object>` | ✅ Yes | Optional list of (index, text) tuples for text entry fields |
 
-**Return Type:** `bool` - True if gump was found, false if not
+**Return Type:** `bool` - True if gump was found and the reply was sent, false otherwise
 
 ---
 
@@ -2693,6 +2693,27 @@ if gump:
 Gets all currently open server-side gumps.
 
 **Return Type:** `IList<IGui>` - A list containing all open server gumps, or null if none are open
+
+---
+
+### GetClientGumps
+`(typeFilter)`
+Gets all currently open client-side gumps.
+
+**Example:**
+
+```py
+for gump in API.GetClientGumps("WorldMap"):
+  API.SysMsg(f"{gump.X}, {gump.Y}")
+```
+
+**Parameters:**
+
+| Name | Type | Optional | Description |
+| --- | --- | --- | --- |
+| `typeFilter` | `string` | ✅ Yes | Optional case-insensitive partial match against the gump's type name |
+
+**Return Type:** `IList<ApiUiBaseGump>` - A list of wrapped client gumps matching the filter
 
 ---
 

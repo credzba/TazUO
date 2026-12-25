@@ -53,6 +53,7 @@ namespace ClassicUO.Game.GameObjects
         public byte HitsPercentage;
         public bool IsClicked;
         public uint LastStepTime;
+        public ItemProperty OPL;
         public string Name { get
             {
                 return field;
@@ -98,7 +99,7 @@ namespace ClassicUO.Game.GameObjects
 
             if (fixedColor != 0)
             {
-                if (fixedColor >= 0x0BB8)
+                if (fixedColor > Client.Game.UO.FileManager.Hues.HuesCount)
                 {
                     fixedColor = 1;
                 }
@@ -190,6 +191,11 @@ namespace ClassicUO.Game.GameObjects
 
             AnimIndex = 0;
             LastAnimationChangeTime = 0;
+
+            if (OPL?.Parsed != null)
+                OPL.Parsed.item = null;
+
+            OPL = null;
         }
 
         public Item FindItem(ushort graphic, ushort hue = 0xFFFF)

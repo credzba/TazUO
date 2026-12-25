@@ -3590,7 +3590,7 @@ namespace ClassicUO.LegionScripting
         /// <param name="gump">Gump ID, leave blank to reply to last gump</param>
         /// <param name="switches">Optional for some gump responses</param>
         /// <param name="entries">Optional list of (index, text) tuples for text entry fields</param>
-        /// <returns>True if gump was found, false if not</returns>
+        /// <returns>True if gump was found and the reply was sent, false otherwise</returns>
         public bool ReplyGump(int button, uint gump = uint.MaxValue, IEnumerable<int> switches = null, IEnumerable<object> entries = null) => OnMain
         (() =>
             {
@@ -3617,9 +3617,10 @@ namespace ClassicUO.LegionScripting
                     entryArray = entryList.ToArray();
                 }
 
-                GameActions.ReplyGump(World, g.LocalSerial, g.ServerSerial, button, switches == null ? [] : switches.ToUint().ToArray(), entryArray);
-                g.Dispose();
+                if (!GameActions.ReplyGump(World, g.LocalSerial, g.ServerSerial, button, switches == null ? [] : switches.ToUint().ToArray(), entryArray))
+                    return false;
 
+                g.Dispose();
                 return true;
             }
         );
@@ -3832,6 +3833,25 @@ namespace ClassicUO.LegionScripting
         /// <returns>A list containing all open server gumps, or null if none are open</returns>
         public IList<IGui> GetAllGumps() =>
             OnMain(() => UIManager.Gumps.Where(g => g.ServerSerial > 0).ToList());
+
+        /// <summary>
+        /// Gets all currently open client-side gumps.
+        /// Example:
+        /// ```py
+        /// for gump in API.GetClientGumps("WorldMap"):
+        ///   API.SysMsg(f"{gump.X}, {gump.Y}")
+        /// ```
+        /// </summary>
+        /// <param name="typeFilter">Optional case-insensitive partial match against the gump's type name</param>
+        /// <returns>A list of wrapped client gumps matching the filter</returns>
+        public IList<ApiUiBaseGump> GetClientGumps(string typeFilter = null) =>
+            OnMain(() => UIManager.Gumps
+                .OfType<Gump>()
+                .Where(g => g.ServerSerial == 0
+                    && (string.IsNullOrEmpty(typeFilter)
+                        || g.GetType().Name.Contains(typeFilter, StringComparison.OrdinalIgnoreCase)))
+                .Select(g => new ApiUiBaseGump(g))
+                .ToList());
 
 
         /// <summary>

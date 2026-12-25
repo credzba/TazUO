@@ -68,6 +68,9 @@ public static class ObjectHelpers
 
             obj = mobile;
 
+            if (serial != world.Player)
+                world.BoatMovingManager.ToPositionOnScreen(serial, ref x, ref y, ref z);
+
             if (created)
             {
                 mobile.Graphic = (ushort)(graphic + graphic_inc);
@@ -311,7 +314,7 @@ public static class ObjectHelpers
 
         if (fixedColor != 0)
         {
-            if (fixedColor >= 0x0BB8)
+            if (fixedColor > Client.Game.UO.FileManager.Hues.HuesCount)
             {
                 fixedColor = 1;
             }
