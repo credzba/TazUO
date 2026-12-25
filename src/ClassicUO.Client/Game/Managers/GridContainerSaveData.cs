@@ -311,6 +311,22 @@ public class GridContainerSaveData
 
         return new GridContainerEntry();
     }
+
+    /// <summary>Persists the container's explicit grid/original style choice</summary>
+    public void SetUseOriginalContainer(uint serial, bool useOriginal) =>
+        GetOrCreateEntry(serial).UseOriginalContainer = useOriginal;
+
+    /// <summary>Persists the container's window position for the given minimized state</summary>
+    public void SetContainerPosition(uint serial, int x, int y, bool minimized) =>
+        GetOrCreateEntry(serial).SetPositionForState(x, y, minimized);
+
+    private GridContainerEntry GetOrCreateEntry(uint serial)
+    {
+        if (_entries.TryGetValue(serial, out GridContainerEntry entry))
+            return entry;
+
+        return CreateEntry(serial);
+    }
 }
 
 public class GridContainerEntry

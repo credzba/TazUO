@@ -177,7 +177,7 @@ internal static class OpenContainer
                     bool useGridContainer = ShouldUseGridContainer(ProfileManager.CurrentProfile, item.IsCorpse);
 
                     if (useGridContainer && graphic != 0x091A)
-                        GridContainer.OpenOrUpdate(serial, graphic);
+                        GridContainer.OpenOrUpdate(serial, soundGraphic);
                     else
                     {
                         ContainerGump container = UIManager.GetGump<ContainerGump>(serial);
@@ -383,10 +383,11 @@ internal static class OpenContainer
                     }
 
                     bool useGridContainer = ShouldUseGridContainer(ProfileManager.CurrentProfile, item.IsCorpse);
+                    bool canUseGridToggle = !canuse && !isvendor && graphic != 0x091A;
 
-                    if (useGridContainer && !canuse && !isvendor && graphic != 0x091A)
+                    if (useGridContainer && canUseGridToggle)
                     {
-                        GridContainer.OpenOrUpdate(serial, graphic);
+                        GridContainer.OpenOrUpdate(serial, soundGraphic);
                     }
                     else
                     {
@@ -423,7 +424,14 @@ internal static class OpenContainer
 
                         UIManager.Add
                         (
-                            new ContainerGump(world, item, graphic, playsound, soundGraphic: soundGraphic)
+                            new ContainerGump(
+                                world,
+                                item,
+                                graphic,
+                                playsound,
+                                soundGraphic: soundGraphic,
+                                showGridToggle: canUseGridToggle
+                            )
                             {
                                 X = x,
                                 Y = y,

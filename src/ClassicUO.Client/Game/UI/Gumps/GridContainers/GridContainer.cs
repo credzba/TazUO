@@ -651,7 +651,8 @@ public partial class GridContainer : ResizableGump
             control.Add(new ContextMenuItemEntry(TazLang.Get("gridcontainer_openoriginal", "Open Original View"), () =>
             {
                 UseOldContainerStyle = true;
-                OpenOldContainer(LocalSerial);
+                GridContainerSaveData.Instance.SetUseOriginalContainer(LocalSerial, true);
+                OpenOldContainer(LocalSerial, Location);
             }));
 
             control.Add(new ContextMenuItemEntry
@@ -1070,7 +1071,7 @@ public partial class GridContainer : ResizableGump
             }
         }
 
-        private void OpenOldContainer(uint serial)
+        private void OpenOldContainer(uint serial, Point? location = null)
         {
             UIManager.GetGump<ContainerGump>(serial)?.Dispose();
 
@@ -1083,12 +1084,24 @@ public partial class GridContainer : ResizableGump
                 OpenContainer.UpdateLargeContainerGraphics(ref graphic);
             }
 
-            World.ContainerManager.CalculateContainerPosition(serial, graphic);
+            int x, y;
 
-            var container = new ContainerGump(World, this.Container.Serial, graphic, true, true, soundGraphic)
+            if (location.HasValue)
             {
-                X = World.ContainerManager.X,
-                Y = World.ContainerManager.Y,
+                x = location.Value.X;
+                y = location.Value.Y;
+            }
+            else
+            {
+                World.ContainerManager.CalculateContainerPosition(serial, graphic);
+                x = World.ContainerManager.X;
+                y = World.ContainerManager.Y;
+            }
+
+            var container = new ContainerGump(World, this.Container.Serial, graphic, true, soundGraphic)
+            {
+                X = x,
+                Y = y,
                 InvalidateContents = true
             };
 

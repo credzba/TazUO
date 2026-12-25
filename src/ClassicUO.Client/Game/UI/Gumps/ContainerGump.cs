@@ -24,13 +24,13 @@ namespace ClassicUO.Game.UI.Gumps
         private int _eyeCorspeOffset;
         private GumpPic _eyeGumpPic;
         private GumpPicContainer _gumpPicContainer;
-        private readonly bool showGridToggle;
         private readonly ushort _soundGraphic;
+        private readonly bool _showGridToggle;
         private ushort _openSound;
         private ushort _closedSound;
         private HitBox _hitBox;
         private bool _isMinimized;
-        private NiceButton returnToGridView;
+        private GumpPic returnToGridView;
         private bool firstItemsLoaded = false;
         private double? _backgroundLuminance;
 
@@ -43,12 +43,12 @@ namespace ClassicUO.Game.UI.Gumps
             uint serial,
             ushort gumpid,
             bool playsound,
-            bool showGridToggle = false,
-            ushort soundGraphic = 0
+            ushort soundGraphic = 0,
+            bool showGridToggle = true
         ) : base(world, serial, 0)
         {
-            this.showGridToggle = showGridToggle;
             _soundGraphic = soundGraphic == 0 ? gumpid : soundGraphic;
+            _showGridToggle = showGridToggle;
             Item item = world.Items.Get(serial);
 
             if (item == null)
@@ -211,19 +211,42 @@ namespace ClassicUO.Game.UI.Gumps
             Width = _gumpPicContainer.Width = (int)(_gumpPicContainer.Width * scale);
             Height = _gumpPicContainer.Height = (int)(_gumpPicContainer.Height * scale);
 
-            if (showGridToggle)
+            if (_showGridToggle && !IsChessboard)
             {
-                returnToGridView = new NiceButton(0, 0, 20, 20, ButtonAction.Activate, "#") { IsSelectable = false };
-                returnToGridView.SetTooltip("Return to grid container view");
+                var gridIcon = Client.Game.UO.Gumps.GetGump(5839).Texture;
+                returnToGridView = new GumpPic(0, 0, gridIcon == null ? (ushort)1209 : (ushort)5839, 0);
+                returnToGridView.X = Width - returnToGridView.Width - 4;
+                returnToGridView.Y = 4;
+                returnToGridView.SetTooltip(TazLang.Get("gridcontainer_returntogrid", "Switch to grid view"));
+                returnToGridView.MouseEnter += (s, e) =>
+                {
+                    returnToGridView.Graphic = gridIcon == null ? (ushort)1210 : (ushort)5840;
+                };
+                returnToGridView.MouseExit += (s, e) =>
+                {
+                    returnToGridView.Graphic = gridIcon == null ? (ushort)1209 : (ushort)5839;
+                };
                 returnToGridView.MouseUp += (s, e) =>
                 {
-                    if (e.Button == MouseButtonType.Left)
+                    if (e.Button != MouseButtonType.Left)
+                        return;
+
+                    int x = X;
+                    int y = Y;
+
+                    UIManager.GetGump<GridContainer>(LocalSerial)?.Dispose();
+
+                    GridContainerSaveData.Instance.SetUseOriginalContainer(LocalSerial, false);
+                    GridContainerSaveData.Instance.SetContainerPosition(LocalSerial, x, y, false);
+
+                    var grid = new GridContainer(World, LocalSerial, _soundGraphic, true)
                     {
-                        UIManager.GetGump<GridContainer>(LocalSerial)?.Dispose();
-                        GridContainer c;
-                        UIManager.Add(c = new GridContainer(World, LocalSerial, Graphic, true));
-                        Dispose();
-                    }
+                        X = x,
+                        Y = y
+                    };
+
+                    UIManager.Add(grid);
+                    Dispose();
                 };
 
                 Add(returnToGridView);
@@ -678,6 +701,12 @@ namespace ClassicUO.Game.UI.Gumps
                 itemControl.Y = (int)(((short)item.Y - (IsChessboard ? 20 : 0)) * scale);
 
                 Add(itemControl);
+            }
+
+            // Re-added last so the grid toggle stays above item gumps for drawing and hit-testing
+            if (returnToGridView != null && Children.Remove(returnToGridView))
+            {
+                Children.Add(returnToGridView);
             }
 
             if (!firstItemsLoaded)
