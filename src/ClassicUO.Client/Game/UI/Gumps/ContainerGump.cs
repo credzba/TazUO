@@ -54,18 +54,19 @@ namespace ClassicUO.Game.UI.Gumps
         private GumpPic _eyeGumpPic;
         private GumpPicContainer _gumpPicContainer;
         private readonly bool _hideIfEmpty;
-        private readonly bool showGridToggle = false;
+        private readonly ushort originalGraphic;
         private HitBox _hitBox;
         private bool _isMinimized;
-        private NiceButton returnToGridView;
+        private GumpPic returnToGridView;
         private bool firstItemsLoaded = false;
 
         internal const int CORPSES_GUMP = 0x0009;
 
         public ContainerGump() : base(0, 0) { }
 
-        public ContainerGump(uint serial, ushort gumpid, bool playsound) : base(serial, 0)
+        public ContainerGump(uint serial, ushort gumpid, bool playsound, ushort originalGraphic = 0) : base(serial, 0)
         {
+            this.originalGraphic = originalGraphic == 0 ? gumpid : originalGraphic;
             Item item = World.Items.Get(serial);
 
             if (item == null)
@@ -142,11 +143,6 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 Client.Game.Audio.PlaySound(_data.OpenSound);
             }
-        }
-
-        public ContainerGump(uint serial, ushort gumpid, bool playsound, bool showGridToggle) : this(serial, gumpid, playsound)
-        {
-            this.showGridToggle = showGridToggle;
         }
 
         public ushort Graphic { get; }
@@ -236,19 +232,42 @@ namespace ClassicUO.Game.UI.Gumps
             Width = _gumpPicContainer.Width = (int)(_gumpPicContainer.Width * scale);
             Height = _gumpPicContainer.Height = (int)(_gumpPicContainer.Height * scale);
 
-            if (showGridToggle)
+            if (!IsChessboard)
             {
-                returnToGridView = new NiceButton(0, 0, 20, 20, ButtonAction.Activate, "#") { IsSelectable = false };
-                returnToGridView.SetTooltip("Return to grid container view");
+                var gridIcon = Client.Game.Gumps.GetGump(5839).Texture;
+                returnToGridView = new GumpPic(0, 0, gridIcon == null ? (ushort)1209 : (ushort)5839, 0);
+                returnToGridView.X = Width - returnToGridView.Width - 4;
+                returnToGridView.Y = 4;
+                returnToGridView.SetTooltip("Switch to grid view");
+                returnToGridView.MouseEnter += (s, e) =>
+                {
+                    returnToGridView.Graphic = gridIcon == null ? (ushort)1210 : (ushort)5840;
+                };
+                returnToGridView.MouseExit += (s, e) =>
+                {
+                    returnToGridView.Graphic = gridIcon == null ? (ushort)1209 : (ushort)5839;
+                };
                 returnToGridView.MouseUp += (s, e) =>
                 {
-                    if (e.Button == MouseButtonType.Left)
+                    if (e.Button != MouseButtonType.Left)
+                        return;
+
+                    int x = X;
+                    int y = Y;
+
+                    UIManager.GetGump<GridContainer>(LocalSerial)?.Dispose();
+
+                    GridContainerSaveData.Instance.SetUseOriginalContainer(LocalSerial, false);
+                    GridContainerSaveData.Instance.SetContainerPosition(LocalSerial, x, y);
+
+                    var grid = new GridContainer(LocalSerial, originalGraphic, true)
                     {
-                        UIManager.GetGump<GridContainer>(LocalSerial)?.Dispose();
-                        GridContainer c;
-                        UIManager.Add(c = new GridContainer(LocalSerial, Graphic, true));
-                        Dispose();
-                    }
+                        X = x,
+                        Y = y
+                    };
+
+                    UIManager.Add(grid);
+                    Dispose();
                 };
 
                 Add(returnToGridView);
@@ -561,6 +580,11 @@ namespace ClassicUO.Game.UI.Gumps
             BuildGump();
             IsMinimized = IsMinimized;
             ItemsOnAdded();
+
+            if (returnToGridView != null && Children.Remove(returnToGridView))
+            {
+                Children.Add(returnToGridView);
+            }
         }
 
         public override void Save(XmlTextWriter writer)

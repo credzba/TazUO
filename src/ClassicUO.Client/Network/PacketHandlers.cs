@@ -1523,6 +1523,8 @@ namespace ClassicUO.Network
                             }
                         }
 
+                        ushort originalGraphic = graphic;
+
                         // TODO: check client version ?
                         if (
                             Client.Version >= Utility.ClientVersion.CV_706000
@@ -1618,7 +1620,7 @@ namespace ClassicUO.Network
                             }
                             else
                             {
-                                UIManager.Add(new GridContainer(serial, graphic));
+                                UIManager.Add(new GridContainer(serial, originalGraphic));
                             }
                         }
                         else
@@ -1647,7 +1649,7 @@ namespace ClassicUO.Network
 
                             UIManager.Add
                             (
-                                new ContainerGump(item, graphic, playsound)
+                                new ContainerGump(item, graphic, playsound, originalGraphic)
                                 {
                                     X = x,
                                     Y = y,

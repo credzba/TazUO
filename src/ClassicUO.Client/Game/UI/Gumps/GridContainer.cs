@@ -346,7 +346,7 @@ namespace ClassicUO.Game.UI.Gumps
             if (gridContainerEntry.UseOriginalContainer && (UseOldContainerStyle == null || UseOldContainerStyle == true))
             {
                 skipSave = true; //Avoid unsaving item slots because they have not be set up yet
-                OpenOldContainer(local);
+                OpenOldContainer(local, Location);
                 return;
             }
 
@@ -362,7 +362,9 @@ namespace ClassicUO.Game.UI.Gumps
             control.Add(new ContextMenuItemEntry("Open Original View", () =>
             {
                 UseOldContainerStyle = true;
-                OpenOldContainer(LocalSerial);
+                GridContainerSaveData.Instance.SetUseOriginalContainer(LocalSerial, true);
+                GridContainerSaveData.Instance.SetContainerPosition(LocalSerial, X, Y);
+                OpenOldContainer(LocalSerial, Location);
             }));
 
             control.Add(new ContextMenuItemEntry
@@ -479,11 +481,12 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        private void OpenOldContainer(uint serial)
+        private void OpenOldContainer(uint serial, Point? location = null)
         {
             UIManager.GetGump<ContainerGump>(serial)?.Dispose();
 
-            ushort graphic = originalContainerItemGraphic;
+            ushort originalGraphic = originalContainerItemGraphic;
+            ushort graphic = originalGraphic;
 
             if (Client.Version >= Utility.ClientVersion.CV_706000 &&
                 ProfileManager.CurrentProfile?.UseLargeContainerGumps == true)
@@ -520,12 +523,24 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            ContainerManager.CalculateContainerPosition(serial, graphic);
+            int x, y;
 
-            var container = new ContainerGump(this.container.Serial, graphic, true, true)
+            if (location.HasValue)
             {
-                X = ContainerManager.X,
-                Y = ContainerManager.Y,
+                x = location.Value.X;
+                y = location.Value.Y;
+            }
+            else
+            {
+                ContainerManager.CalculateContainerPosition(serial, graphic);
+                x = ContainerManager.X;
+                y = ContainerManager.Y;
+            }
+
+            var container = new ContainerGump(this.container.Serial, graphic, true, originalGraphic)
+            {
+                X = x,
+                Y = y,
                 InvalidateContents = true
             };
 

@@ -283,6 +283,24 @@ public class GridContainerSaveData
 
         return new GridContainerEntry();
     }
+
+    public void SetUseOriginalContainer(uint serial, bool useOriginal) =>
+        GetOrCreateEntry(serial).UseOriginalContainer = useOriginal;
+
+    public void SetContainerPosition(uint serial, int x, int y)
+    {
+        var entry = GetOrCreateEntry(serial);
+        entry.X = x;
+        entry.Y = y;
+    }
+
+    private GridContainerEntry GetOrCreateEntry(uint serial)
+    {
+        if (_entries.TryGetValue(serial, out var entry))
+            return entry;
+
+        return CreateEntry(serial);
+    }
 }
 
 public class GridContainerEntry
