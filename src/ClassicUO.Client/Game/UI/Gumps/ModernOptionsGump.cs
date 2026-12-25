@@ -1624,9 +1624,46 @@ namespace ClassicUO.Game.UI.Gumps
             PositionHelper.PositionControl(s.FullControl);
             PositionHelper.RemoveIndent();
 
-
             PositionHelper.BlankLine();
 
+            options.Add
+            (
+                s = new SettingsOption
+                (
+                    "", new CheckboxWithLabel(lang.GetSpeech.SentenceAutocomplete, 0, profile.SentenceAutocompleteEnabled, (b) => { profile.SentenceAutocompleteEnabled = b; }),
+                    MainContent.RightWidth, (int)PAGE.Speech
+                )
+            );
+
+            PositionHelper.PositionControl(s.FullControl);
+            PositionHelper.Indent();
+
+            HotkeyBox sentenceAutocompleteHotkey = new HotkeyBox();
+            sentenceAutocompleteHotkey.SetKey(profile.SentenceAutocompleteKey, profile.SentenceAutocompleteModifiers);
+            sentenceAutocompleteHotkey.HotkeyChanged += (sender, e) =>
+            {
+                profile.SentenceAutocompleteKey = sentenceAutocompleteHotkey.Key;
+                profile.SentenceAutocompleteModifiers = sentenceAutocompleteHotkey.Mod;
+            };
+            sentenceAutocompleteHotkey.HotkeyCancelled += (sender, e) =>
+            {
+                profile.SentenceAutocompleteKey = SDL.SDL_Keycode.SDLK_UNKNOWN;
+                profile.SentenceAutocompleteModifiers = SDL.SDL_Keymod.KMOD_NONE;
+            };
+
+            options.Add
+            (
+                s = new SettingsOption
+                (
+                    lang.GetSpeech.SentenceAutocompleteHotkey, sentenceAutocompleteHotkey, MainContent.RightWidth,
+                    (int)PAGE.Speech
+                )
+            );
+
+            PositionHelper.PositionControl(s.FullControl);
+            PositionHelper.RemoveIndent();
+
+            PositionHelper.BlankLine();
 
             options.Add
             (
@@ -2620,6 +2657,21 @@ namespace ClassicUO.Game.UI.Gumps
 
             content.BlankLine();
 
+            content.AddToRight
+            (
+                c = new SliderWithLabel
+                (
+                    lang.GetTazUO.GridContainerSlotLimit, 0, ThemeSettings.SLIDER_WIDTH, 1, 1000, profile.GridContainerSlotLimit, (i) =>
+                    {
+                        profile.GridContainerSlotLimit = i;
+                        GridContainer.UpdateAllGridContainerSlotLimits();
+                    }
+                ),
+                true, page
+            );
+
+            c.SetTooltip(lang.GetTazUO.GridContainerSlotLimitTooltip);
+            content.BlankLine();
             content.AddToRight
             (
                 new SliderWithLabel

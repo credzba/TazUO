@@ -38,6 +38,7 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
+using SDL2;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -99,6 +100,9 @@ namespace ClassicUO.Configuration
         public byte ChatFont { get; set; } = 1;
         public int SpeechDelay { get; set; } = 100;
         public bool ScaleSpeechDelay { get; set; } = true;
+        public bool SentenceAutocompleteEnabled { get; set; } = true;
+        public SDL.SDL_Keycode SentenceAutocompleteKey { get; set; } = SDL.SDL_Keycode.SDLK_TAB;
+        public SDL.SDL_Keymod SentenceAutocompleteModifiers { get; set; } = SDL.SDL_Keymod.KMOD_NONE;
         public bool SaveJournalToFile { get; set; } = false;
         public bool ForceUnicodeJournal { get; set; }
         public bool IgnoreAllianceMessages { get; set; }
@@ -393,6 +397,7 @@ namespace ClassicUO.Configuration
         public bool UseGridLayoutContainerGumps { get; set; } = true;
         public bool GridContainersDefaultToOldStyleView { get; set; } = false;
         public int GridContainerSearchMode { get; set; } = 1;
+        public int GridContainerSlotLimit { get; set; } = 1000;
         public bool EnableGridContainerAnchor { get; set; } = false;
         public byte GridBorderAlpha { get; set; } = 75;
         public ushort GridBorderHue { get; set; } = 0;
