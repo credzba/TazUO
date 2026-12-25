@@ -469,6 +469,7 @@ namespace ClassicUO.Game.Scenes
 
             NameOverHeadManager.Save();
 
+            _world.Macros.StopExecution();
             _world.Macros.Save();
             _world.Macros.Clear();
             HotKeys.Save();
@@ -520,6 +521,10 @@ namespace ClassicUO.Game.Scenes
                 // have been unloaded/replaced; skip the stale teardown then.
                 if (IsDestroyed || Instance != this)
                     return;
+
+                // The world is left intact while the disconnect prompt is up, so without this a macro
+                // would keep running (and sending packets) against a dead connection.
+                _world.Macros.StopExecution();
 
                 if (DisconnectionRequested)
                 {
@@ -858,6 +863,7 @@ namespace ClassicUO.Game.Scenes
             {
                 _lastSelectionMousePosition = SelectedObject.TranslatedMousePositionByViewport;
                 SelectedObject.Object = null;
+                _paddedSelection = null;
             }
             else
             {
@@ -1003,6 +1009,9 @@ namespace ClassicUO.Game.Scenes
 
             if (_runWorldSelection)
             {
+                if (_paddedSelection != null && IsNothingButGround(SelectedObject.Object as GameObject))
+                    SelectedObject.Object = _paddedSelection;
+
                 _lastWorldSelectionObject = SelectedObject.Object as GameObject;
             }
 
@@ -1049,6 +1058,15 @@ namespace ClassicUO.Game.Scenes
                 _lastTranslatedMouseBounds = Camera.Bounds;
                 _lastTranslatedCameraVersion = Camera.TransformVersion;
             }
+
+            // Hit tests measure in world pixels while the camera draws the world at 1/Zoom, so one
+            // screen pixel of the setting is Zoom world pixels. Floored to one, or zooming in far
+            // enough rounds the setting away entirely.
+            int groundClickPadding = currentProfile?.ItemClickPaddingGround ?? 0;
+
+            SelectedObject.GroundItemClickPadding = groundClickPadding == 0
+                ? 0
+                : Math.Max(1, (int)MathF.Round(groundClickPadding * Camera.Zoom));
 
             base.Update();
             SelfHealManager.Update();
@@ -1124,7 +1142,7 @@ namespace ClassicUO.Game.Scenes
                 _timePing = (long)Time.Ticks + 1000;
             }
 
-            if (currentProfile.ForceResyncOnHang && Time.Ticks - AsyncNetClient.Socket.Statistics.LastPingReceived > 5000 && Time.Ticks - _lastResync > 5000)
+            if (currentProfile.ForceResyncOnHang && AsyncNetClient.Socket.IsConnected && Time.Ticks - AsyncNetClient.Socket.Statistics.LastPingReceived > 5000 && Time.Ticks - _lastResync > 5000)
             {
                 AsyncNetClient.Socket.Send_Resync();
                 _lastResync = Time.Ticks;
@@ -1196,7 +1214,7 @@ namespace ClassicUO.Game.Scenes
                     }
                     else if (distance > currentProfile.AutoFollowDistance)
                     {
-                        if (!_world.Player.Pathfinder.WalkTo(follow.X, follow.Y, follow.Z, currentProfile.AutoFollowDistance) && !_world.Player.IsParalyzed)
+                        if (!_world.Player.Pathfinder.WalkTo(follow.X, follow.Y, follow.Z, currentProfile.AutoFollowDistance, currentProfile.AlwaysRun) && !_world.Player.IsParalyzed)
                         {
                             StopFollowing();
                         }
@@ -1327,8 +1345,7 @@ namespace ClassicUO.Game.Scenes
 
                 _world.CustomHouseManager.OnTargetWorld(obj);
                 _timeToPlaceMultiInHouseCustomization = Time.Ticks + 50;
-                _lastSelectedMultiPositionInHouseCustomization.X = obj.X;
-                _lastSelectedMultiPositionInHouseCustomization.Y = obj.Y;
+                _lastSelectedMultiPositionInHouseCustomization = new Point3D(obj.X, obj.Y, obj.Z);
                 return;
             }
 
@@ -1348,7 +1365,7 @@ namespace ClassicUO.Game.Scenes
 
         public override bool Draw(UltimaBatcher2D batcher)
         {
-            if (!_world.InGame)
+            if (!_world.InGame || _world.IsAwaitingRequestedMap)
             {
                 // No world/light targets are rendered on this path, so nothing discards the screen
                 // target - draw the background directly (GameController skips it for this scene).
@@ -1397,6 +1414,9 @@ namespace ClassicUO.Game.Scenes
                 batcher.Draw(
                     _lightRenderTarget,
                     new Rectangle(0, 0, Camera.Bounds.Width, Camera.Bounds.Height),
+                    // Same crop as the world: the target is padded for the screen shake, and drawing all
+                    // of it would shrink the lights towards the center of the viewport.
+                    _worldSrcRect,
                     hue
                 );
 

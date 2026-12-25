@@ -62,7 +62,12 @@ namespace ClassicUO.Game.UI.Gumps
             _mapIndex = isEdit && _markerIdx >= 0 ? _markers[_markerIdx].MapId : mapIndex ?? world.MapIndex;
 
             _colors = new[] { "none", "red", "green", "blue", "purple", "black", "yellow", "white" };
-            _icons = _markerIcons.Keys.ToArray();
+            // Directory.GetFiles gives no ordering guarantee: NTFS happens to return
+            // alphabetical, Linux filesystems return hash order. Sort explicitly so the
+            // icon list is stable across platforms.
+            _icons = _markerIcons.Keys
+                .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
 
             string markerName = _markerIdx < 0 ? TazLang.Get("marker_def_name") : _markers[_markerIdx].Name;
 
@@ -156,10 +161,10 @@ namespace ClassicUO.Game.UI.Gumps
         private static Widget BuildCombo(string[] items, int selectedIndex, Action<int> onChange)
         {
 #pragma warning disable CS0612, CS0618
-            var combo = new ComboBox { VerticalAlignment = VerticalAlignment.Center, Width = 200 };
+            var combo = new ComboView { VerticalAlignment = VerticalAlignment.Center, Width = 200 };
 
             foreach (var item in items)
-                combo.Items.Add(new ListItem(item));
+                combo.Widgets.Add(new Myra.Graphics2D.UI.Label { Text = item });
 
             if (selectedIndex >= 0 && selectedIndex < items.Length)
                 combo.SelectedIndex = selectedIndex;

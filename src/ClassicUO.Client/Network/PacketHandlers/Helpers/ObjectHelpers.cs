@@ -23,7 +23,8 @@ public static class ObjectHelpers
         Flags flagss,
         int UNK,
         byte type,
-        ushort UNK_2
+        ushort UNK_2,
+        float? scale = null
     )
     {
         Mobile mobile = null;
@@ -67,6 +68,9 @@ public static class ObjectHelpers
 
             obj = mobile;
 
+            if (serial != world.Player)
+                world.BoatMovingManager.ToPositionOnScreen(serial, ref x, ref y, ref z);
+
             if (created)
             {
                 mobile.Graphic = (ushort)(graphic + graphic_inc);
@@ -78,6 +82,9 @@ public static class ObjectHelpers
                 mobile.Z = z;
                 mobile.Flags = flagss;
             }
+
+            if (scale.HasValue)
+                mobile.Scale = scale.Value;
 
             // Servers re-send object updates (0x78/0x25) for in-range objects even when nothing
             // changed. Skip the step enqueue, tile re-insert and events below when the update is
@@ -307,7 +314,7 @@ public static class ObjectHelpers
 
         if (fixedColor != 0)
         {
-            if (fixedColor >= 0x0BB8)
+            if (fixedColor > Client.Game.UO.FileManager.Hues.HuesCount)
             {
                 fixedColor = 1;
             }

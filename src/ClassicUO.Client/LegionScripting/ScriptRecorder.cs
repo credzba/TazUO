@@ -38,7 +38,6 @@ namespace ClassicUO.LegionScripting
         private uint _lastActionTime = 0;
         private int _lastPlayerX = -1;
         private int _lastPlayerY = -1;
-        private Direction _lastDirection = Direction.North;
 
         public bool IsRecording => _isRecording;
         public bool IsPaused => _isPaused;
@@ -68,6 +67,8 @@ namespace ClassicUO.LegionScripting
                 _isPaused = false;
                 _startTime = Time.Ticks;
                 _lastActionTime = _startTime;
+                _lastPlayerX = -1;
+                _lastPlayerY = -1;
                 _recordedActions.Clear();
             }
             RecordingStateChanged?.Invoke(this, EventArgs.Empty);
@@ -177,24 +178,39 @@ namespace ClassicUO.LegionScripting
                 { "type", containerType }
             });
 
-        public void UpdatePlayerPosition(int x, int y, Direction direction, bool isRunning)
+        /// <summary>
+        /// Records a walk/run when the player's tile actually changes. Direction is derived
+        /// from the position delta because the completed step is already dequeued by the time
+        /// the player's position-change notification fires, so the step queue can't be trusted.
+        /// </summary>
+        public void UpdatePlayerPosition(int x, int y, bool isRunning)
         {
             if (!_isRecording || _isPaused)
                 return;
 
-            // Only record if position actually changed
-            if (_lastPlayerX != -1 && _lastPlayerY != -1 &&
-                (_lastPlayerX != x || _lastPlayerY != y))
+            bool moved = _lastPlayerX != -1 && _lastPlayerY != -1 &&
+                (_lastPlayerX != x || _lastPlayerY != y);
+
+            if (moved)
             {
-                if (isRunning)
-                    RecordRun(direction);
-                else
-                    RecordWalk(direction);
+                int deltaX = Math.Abs(x - _lastPlayerX);
+                int deltaY = Math.Abs(y - _lastPlayerY);
+
+                // A single UO step changes at most one tile per axis. Larger jumps are
+                // teleports/resyncs and must not be replayed as movement.
+                if (Math.Max(deltaX, deltaY) == 1)
+                {
+                    Direction direction = DirectionHelper.CalculateDirection(_lastPlayerX, _lastPlayerY, x, y);
+
+                    if (isRunning)
+                        RecordRun(direction);
+                    else
+                        RecordWalk(direction);
+                }
             }
 
             _lastPlayerX = x;
             _lastPlayerY = y;
-            _lastDirection = direction;
         }
 
         public void RecordAttack(uint serial) => RecordAction("attack", new Dictionary<string, object> { { "serial", serial } });
@@ -257,7 +273,7 @@ namespace ClassicUO.LegionScripting
                 parameters["switches"] = string.Join(",", switches);
 
             if (entries != null && entries.Length > 0)
-                parameters["entries"] = string.Join(";", entries.Select(e => $"{e.Item1}:{e.Item2}"));
+                parameters["entries"] = entries;
 
             RecordAction("replygump", parameters);
         }
@@ -316,6 +332,31 @@ namespace ClassicUO.LegionScripting
                     _recordedActions[index2] = temp;
                 }
             }
+        }
+
+        private static string QuotePythonString(string value)
+        {
+            var result = new StringBuilder(value.Length + 2);
+            result.Append('"');
+            foreach (char c in value)
+            {
+                switch (c)
+                {
+                    case '\\': result.Append("\\\\"); break;
+                    case '"': result.Append("\\\""); break;
+                    case '\n': result.Append("\\n"); break;
+                    case '\r': result.Append("\\r"); break;
+                    case '\t': result.Append("\\t"); break;
+                    default:
+                        if (char.IsControl(c))
+                            result.Append($"\\u{(int)c:X4}");
+                        else
+                            result.Append(c);
+                        break;
+                }
+            }
+            result.Append('"');
+            return result.ToString();
         }
 
         public string GenerateScript(bool includePauses = true)
@@ -478,9 +519,17 @@ namespace ClassicUO.LegionScripting
                             string entries = "";
                             if (hasEntries)
                             {
-                                IEnumerable<string> tuples = entriesValue.ToString().Split(';')
-                                    .Select(p => { string[] kv = p.Split(':', 2); return kv.Length == 2 ? $"({kv[0]}, \"{kv[1]}\")" : null; })
-                                    .Where(t => t != null);
+                                IEnumerable<string> tuples;
+                                if (entriesValue is IEnumerable<Tuple<ushort, string>> entryList)
+                                {
+                                    tuples = entryList.Select(e => $"({e.Item1}, {QuotePythonString(e.Item2 ?? "")})");
+                                }
+                                else
+                                {
+                                    tuples = entriesValue.ToString().Split(';')
+                                        .Select(p => { string[] kv = p.Split(':', 2); return kv.Length == 2 ? $"({kv[0]}, {QuotePythonString(kv[1])})" : null; })
+                                        .Where(t => t != null);
+                                }
                                 entries = ", [" + string.Join(", ", tuples) + "]";
                             }
 

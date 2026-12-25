@@ -29,7 +29,7 @@ public class PropertyBinder
     }
 }
 
-public class CheckBoxGroup : Panel
+public class CheckBoxGroup : Panel, IHighlightTarget
 {
     private readonly PropertyBinder _primaryControlProp;
     private readonly VerticalStackPanel _primaryPanel = new();
@@ -38,6 +38,12 @@ public class CheckBoxGroup : Panel
         Margin = new Thickness(20, 0, 0, 0),
         Spacing = MyraStyle.STANDARD_SPACING,
     };
+
+    /// <summary>The gating checkbox's caption, i.e. the name this group goes by</summary>
+    public string PrimaryLabel => _primaryControlProp.Label;
+
+    /// <inheritdoc/>
+    public string HighlightLabel => PrimaryLabel;
 
     public CheckBoxGroup(PropertyBinder controlProp, params Widget[] widgets)
     {
@@ -56,7 +62,7 @@ public class CheckBoxGroup : Panel
         primaryCheckBox.IsCheckedChanged += (_, _) => OnPrimaryCheckBoxChanged(primaryCheckBox.IsChecked);
         primaryCheckBox.Margin = new Thickness(0, 0, 0, 8);
 
-        _primaryPanel.Widgets.Add(primaryCheckBox);
+        _primaryPanel.Widgets.Add(SettingScopeBadge.Append(primaryCheckBox, _primaryControlProp.BackingProperty.Scope));
         _primaryPanel.Widgets.Add(_dependentsPanel);
 
         if (widgets?.Length > 0)

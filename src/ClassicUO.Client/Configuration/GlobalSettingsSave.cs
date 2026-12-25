@@ -10,7 +10,7 @@ namespace ClassicUO.Configuration
     /// Machine-wide settings that live in the shared <c>Data</c> folder. Loaded once at startup via
     /// <see cref="ProfileManager.LoadGlobalSettings"/> and persisted when the client exits.
     /// </summary>
-    public sealed class GlobalSettingsSave : JsonSave<GlobalSettingsSave>, INotifyPropertyChanged
+    public sealed class GlobalSettingsSave : JsonSave<GlobalSettingsSave>, INotifyPropertyChanged, ISharedSettingsSave
     {
         protected override SettingsScope Scope => SettingsScope.Global;
 
@@ -22,12 +22,12 @@ namespace ClassicUO.Configuration
         /// When true, auto-open uses doors regardless of their open/closed state, so doors the
         /// player walks past are toggled (opened or closed) instead of only opened.
         /// </summary>
-        public bool AutoCloseDoors { get; set; }
+        public bool AutoCloseDoors { get; set => SetProperty(ref field, value); }
 
         /// <summary>
         /// When true, use the modern color picker gump for selecting hues.
         /// </summary>
-        public bool UseModernColorPicker { get; set; }
+        public bool UseModernColorPicker { get; set => SetProperty(ref field, value); }
 
         /// <summary>
         /// When true, show a translucent ghost of the held item on the ground tile it would land on
@@ -103,12 +103,6 @@ namespace ClassicUO.Configuration
         public bool WebMapControlsMinimized { get; set => SetProperty(ref field, value); }
 
         /// <summary>
-        /// Per-character last-equipment snapshots used by the character selection paperdoll, keyed by a
-        /// composite server+account+character id. Machine-wide.
-        /// </summary>
-        public Dictionary<string, string> LastEquipmentData { get; set => SetProperty(ref field, value); } = new Dictionary<string, string>();
-
-        /// <summary>
         /// Semicolon-separated poll ids the user has already voted on (see FirebasePollsManager /
         /// PollsWindow). Machine-wide.
         /// </summary>
@@ -130,9 +124,5 @@ namespace ClassicUO.Configuration
         /// Global rather than per-profile because a crash can happen before any profile is loaded.
         /// </summary>
         public bool SendCrashReports { get; set => SetProperty(ref field, value); } = true;
-
-
-        
-        public int MigrationVersion { get; set => SetProperty(ref field, value); } = 0;
     }
 }

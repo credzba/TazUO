@@ -8,7 +8,6 @@ using Microsoft.Xna.Framework;
 using Myra.Graphics2D;
 using Myra.Graphics2D.Brushes;
 using Myra.Graphics2D.UI;
-using Myra.Graphics2D.UI.WrapPanel;
 
 namespace ClassicUO.Game.UI.MyraWindows.Widgets;
 
@@ -65,6 +64,52 @@ public class PageControl : Container
     /// measured on page 0 so the control does not resize as the user navigates between pages.
     /// </summary>
     public bool RetainSizeWhenPaging { get; set; }
+
+    /// <summary>
+    /// Optional names for the pages, parallel to the page list. The control bar shows page numbers,
+    /// not names, so these exist only so a caller holding a path of labels can locate a page - see
+    /// <see cref="TrySelectByLabel"/>.
+    /// </summary>
+    public IReadOnlyList<string> PageLabels { get; set; } = [];
+
+    /// <summary>
+    /// Name of the page currently shown, or <see langword="null"/> when it has none. The counterpart
+    /// to <see cref="TrySelectByLabel"/>: a caller recording where the user is needs the label that
+    /// would bring them back.
+    /// </summary>
+    public string CurrentPageLabel =>
+        CurrentPage >= 0 && CurrentPage < PageLabels.Count ? PageLabels[CurrentPage] : null;
+
+    /// <summary>Selects the page whose entry in <see cref="PageLabels"/> matches <paramref name="label"/></summary>
+    /// <param name="label">The page name to look for</param>
+    /// <returns>Whether a matching page was found and selected</returns>
+    public bool TrySelectByLabel(string label)
+    {
+        if (string.IsNullOrEmpty(label))
+            return false;
+
+        for (int i = 0; i < PageLabels.Count && i < _pages.Count; i++)
+        {
+            if (!string.Equals(PageLabels[i], label, StringComparison.Ordinal))
+                continue;
+
+            CurrentPage = i;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The widget on the current page, or <see langword="null"/> when there are no pages.
+    /// <para>
+    /// Nullable despite the unannotated return type - this file is not <c>#nullable enable</c>, and
+    /// enabling it would require annotating the control's deferred-built fields. Callers must
+    /// null-check.
+    /// </para>
+    /// </summary>
+    public Widget CurrentPageContent => _pages.Count == 0 ? null : _pages[CurrentPage];
 
     /// <summary>
     /// Pins the content panel to an explicit size so the control does not jump on navigation.

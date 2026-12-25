@@ -13,6 +13,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 using ClassicUO.Assets;
+using ClassicUO.IO;
 
 namespace ClassicUO.Game.Scenes
 {
@@ -60,6 +61,10 @@ namespace ClassicUO.Game.Scenes
         // World mouse-selection cache: the per-object pixel pass (CheckMouseSelection) is skipped
         // while neither the cursor nor the view transform moved, and last frame's selection is
         // reused. _selectionDirty is raised by GetViewPort when the view transform changes.
+        // Best item found only because the click padding widened its clickable area. Kept out of
+        // SelectedObject.Object so it cannot beat an item the cursor is directly over.
+        private GameObject _paddedSelection;
+
         private bool _runWorldSelection;
         private bool _selectionDirty = true;
         private Point _lastSelectionMousePosition = new Point(int.MinValue, int.MinValue);
@@ -632,8 +637,7 @@ namespace ClassicUO.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static ref readonly SpriteInfo GetCullArt(ushort graphic)
         {
-            ref var index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
-
+            ref UOFileIndex index = ref Client.Game.UO.FileManager.Arts.File.GetValidRefEntry(graphic + 0x4000);
             return ref Client.Game.UO.Arts.GetArt((ushort)(graphic + index.AnimOffset));
         }
 
@@ -736,7 +740,18 @@ namespace ClassicUO.Game.Scenes
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static bool IsFoliageVisibleAtSeason(ref StaticTiles itemData, Season season) => !(itemData.IsFoliage && !itemData.IsMultiMovable && season >= Season.Winter);
+        internal static bool IsFoliageVisibleAtSeason(
+            ref StaticTiles itemData, ushort graphic, Season season, bool seasonalGraphics)
+        {
+            if (!itemData.IsFoliage || itemData.IsMultiMovable || season < Season.Winter)
+            {
+                return true;
+            }
+
+            return seasonalGraphics && season == Season.Winter && graphic is
+                0x0CD7 or 0x0CD9 or 0xA604 or 0xA605 or // cedar needles
+                >= 0x30A6 and <= 0x30AE;                // tall pine canopy
+        }
 
         private bool HasSurfaceOverhead(Entity obj)
         {
@@ -810,9 +825,17 @@ namespace ClassicUO.Game.Scenes
                 && obj.CheckMouseSelection()
             )
             {
-                if (SelectedObject.Object is GameObject prev)
+                // Don't select it yet - FillGameObjectList falls back to this only if the cursor turns
+                // out to be over nothing but floor. Frontmost wins, same rule as a direct hit.
+                if (SelectedObject.MatchedByPadding)
                 {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
+                    SelectedObject.MatchedByPadding = false;
+                    if (_paddedSelection == null || obj.CalculateDepthZ() >= _paddedSelection.CalculateDepthZ())
+                        _paddedSelection = obj;
+                }
+                else if (SelectedObject.Object is GameObject prev)
+                {
+                    if (IsSelectionInFront(obj, prev))
                     {
                         SelectedObject.Object = obj;
                     }
@@ -831,6 +854,25 @@ namespace ClassicUO.Game.Scenes
             {
                 renderList.Add(obj);
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="candidate"/> is drawn in front of <paramref name="current"/> where both contain
+        /// the mouse.
+        /// </summary>
+        /// <remarks>
+        /// Land against an object compares draw depths: land sits in a lower band than what stands on it, and a
+        /// corpse is drawn forward over the rows in front of it, so tile depth alone lets the next row's land take
+        /// clicks on the corpse. Other pairs keep the tile depth order.
+        /// </remarks>
+        private static bool IsSelectionInFront(GameObject candidate, GameObject current)
+        {
+            if ((candidate is Land) != (current is Land))
+            {
+                return candidate.CalculateSelectionDepthZ() >= current.CalculateSelectionDepthZ();
+            }
+
+            return candidate.CalculateDepthZ() >= current.CalculateDepthZ();
         }
 
         /// <summary>
@@ -884,30 +926,34 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
+        /// <summary>
+        /// Whether the cursor is over nothing but floor, so a nearby item that only the click padding
+        /// brought within reach may be selected instead.
+        /// </summary>
+        /// <remarks>
+        ///     Terrain always covers the cursor's own tile, and a floor covers it indoors, so without
+        ///     this the padding could never win anything.
+        /// </remarks>
+        /// <param name="obj">What the cursor is directly over, or <see langword="null" /> if nothing</param>
+        /// <returns>Whether an item found through the padding may replace it</returns>
+        private static bool IsNothingButGround(GameObject obj) =>
+            obj switch
+            {
+                null => true,
+                Land => true,
+                Static staticObject => IsFloor(staticObject.ItemData),
+                Multi multi => IsFloor(multi.ItemData),
+                Item item => IsFloor(item.ItemData), // e.g., Rugs or other 'floor' items
+                _ => false
+            };
+
+        // A ship's hatch or a display case is flagged as a surface and as a container; a click has to
+        // open it, so it does not count as floor.
+        private static bool IsFloor(in StaticTiles tileData) => tileData is { IsSurface: true, IsContainer: false };
+
         private static bool IsPointInItemArtBounds(Item item, in Point mouse)
         {
-            ushort graphic = item.DisplayedGraphic;
-
-            if (item.OnGround && item.ItemData.IsAnimated)
-            {
-                if (
-                    ProfileManager.CurrentProfile.FieldsType == 2
-                    && (StaticFilters.IsFireField(item.Graphic)
-                        || StaticFilters.IsParalyzeField(item.Graphic)
-                        || StaticFilters.IsEnergyField(item.Graphic)
-                        || StaticFilters.IsPoisonField(item.Graphic)
-                        || StaticFilters.IsWallOfStone(item.Graphic))
-                )
-                {
-                    graphic = Constants.FIELD_REPLACE_GRAPHIC;
-                }
-                else
-                {
-                    graphic += (ushort)Client.Game.UO.FileManager.Arts.File
-                        .GetValidRefEntry(graphic + 0x4000)
-                        .AnimOffset;
-                }
-            }
+            ushort graphic = item.GetDrawnGraphic();
 
             ref readonly SpriteInfo info = ref Client.Game.UO.Arts.GetArt(graphic);
 
@@ -925,24 +971,26 @@ namespace ClassicUO.Game.Scenes
 
             // The art is anchored at its center offset (index.Width = (w >> 1) - 22, index.Height = h - 44),
             // so the picker's bounds rect is the full sprite shifted by that anchor.
-            Rectangle rect = new Rectangle(
+            var rect = new Rectangle(
                 position.X + 22 - (width >> 1),
                 position.Y + 44 - height,
                 width,
                 height
             );
 
-            if (rect.Contains(mouse))
-            {
+            // Same margin the hit test used, or an item selected only thanks to the padding is
+            // dropped on the next frame and selected again on the one after.
+            int padding = SelectedObject.GroundItemClickPadding;
+
+            if (SelectedObject.IsPointInPaddedBounds(rect, mouse.X, mouse.Y, padding))
                 return true;
-            }
 
             // Stacked piles repeat the art 5px up-left, matching the second PixelCheck in ItemView.
-            return !item.IsMulti
-                && !item.IsCoin
-                && item.Amount > 1
-                && item.ItemData.IsStackable
-                && new Rectangle(rect.X - 5, rect.Y - 5, width, height).Contains(mouse);
+            if (item.IsMulti || item.IsCoin || item.Amount <= 1 || !item.ItemData.IsStackable)
+                return false;
+
+            var stackedRect = new Rectangle(rect.X - 5, rect.Y - 5, width, height);
+            return SelectedObject.IsPointInPaddedBounds(stackedRect, mouse.X, mouse.Y, padding);
         }
 
         // Records a drawn opaque tile (terrain/static/multi) as a light occluder, bucketed by isometric column (X - Y).
@@ -1057,7 +1105,8 @@ namespace ClassicUO.Game.Scenes
                                 continue;
                             }
 
-                            if (!IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!IsFoliageVisibleAtSeason(
+                                ref itemData, staticc.Graphic, _world.Season, _world.ClientFeatures.SeasonalGraphics))
                             {
                                 continue;
                             }
@@ -1301,7 +1350,8 @@ namespace ClassicUO.Game.Scenes
                                 UpdateObjectHandles(item, useObjectHandles);
                             }
 
-                            if (!item.IsMulti && !IsFoliageVisibleAtSeason(ref itemData, _world.Season))
+                            if (!item.IsMulti && !IsFoliageVisibleAtSeason(
+                                ref itemData, item.Graphic, _world.Season, _world.ClientFeatures.SeasonalGraphics))
                             {
                                 continue;
                             }
@@ -1397,16 +1447,40 @@ namespace ClassicUO.Game.Scenes
                         }
 
                     case GameEffect effect:
+                        // An effect attached to an entity below the roof cut (player and entity under the same roof)
+                        // is always drawn, even when the effect itself is raised above the cut. A mobile hidden by a
+                        // surface overhead (upper floor seen from below) is not drawn, so neither are the effects attached to it.
                         if (
-                                            !ProcessAlpha(
-                                                obj,
-                                                ref Client.Game.UO.FileManager.TileData.GetStaticTile(effect.Graphic),
-                                                false,
-                                                ref playerScreePos,
-                                                cotZ,
-                                                out _
-                                            )
-                                        )
+                            effect.Source != null
+                            && !effect.Source.IsDestroyed
+                            && effect.Source.Z < _maxZ
+                        )
+                        {
+                            if (!effect.IsMoving && effect.Source is Mobile sourceMobile && HasSurfaceOverhead(sourceMobile))
+                            {
+                                continue;
+                            }
+
+                            obj.AlphaHue = 0xFF;
+                        }
+                        else if (obj.Z >= _maxZ && _maxZ < 127)
+                        {
+                            // Hidden at once: an effect is born opaque, and fading it out like a static would flash
+                            // it for a few frames on the floors below.
+                            obj.AlphaHue = 0;
+
+                            continue;
+                        }
+                        else if (
+                            !ProcessAlpha(
+                                obj,
+                                ref Client.Game.UO.FileManager.TileData.GetStaticTile(effect.Graphic),
+                                false,
+                                ref playerScreePos,
+                                cotZ,
+                                out _
+                            )
+                        )
                         {
                             continue;
                         }

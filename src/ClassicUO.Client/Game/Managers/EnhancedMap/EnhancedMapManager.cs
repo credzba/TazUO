@@ -6,6 +6,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.UI.MyraWindows;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
 using ClassicUO.Utility.Logging;
+using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Game.Managers.EnhancedMap;
 
@@ -26,6 +27,10 @@ internal sealed class EnhancedMapManager
     private const long SettingsPromptDelayMs = 2000;
     private const long AlertLifetimeMs = 8000;
     private const long UserTimeoutMs = 6000;
+    private const long PanicFlashDurationMs = 1000;
+
+    private const int MaxChatHistory = 200;
+    private const int MaxChatMessageLength = 200;
 
     private static EnhancedMapManager _instance;
 
@@ -34,11 +39,15 @@ internal sealed class EnhancedMapManager
     private readonly Dictionary<string, EnhancedMapRemoteUser> _users = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, EnhancedMapAlert> _alerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, EnhancedMapLabel> _labels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<EnhancedMapChatMessage> _chat = new();
+
+    private long _chatRevision;
 
     private bool _started;
     private long _lastSend;
     private long _lastConnect;
     private long _lastSweep;
+    private long _panicFlashUntil;
     private long _settingsPromptQueuedAt;
     private bool _settingsPromptQueued;
 
@@ -67,11 +76,42 @@ internal sealed class EnhancedMapManager
     /// <summary>Shared labels exchanged with other players. Read on the game thread.</summary>
     public IReadOnlyDictionary<string, EnhancedMapLabel> Labels => _labels;
 
+    /// <summary>Rolling chat log, oldest first. Read on the game thread.</summary>
+    public IReadOnlyList<EnhancedMapChatMessage> ChatMessages => _chat;
+
+    /// <summary>
+    /// Bumped whenever <see cref="ChatMessages"/> changes. The chat window polls this instead of
+    /// subscribing to an event, so the network thread never touches UI state.
+    /// </summary>
+    public long ChatRevision => _chatRevision;
+
     /// <summary>True while the socket is open and the server has accepted our login.</summary>
     public bool IsConnected => _client.IsAlive && _client.IsAccepted;
 
+    /// <summary>True while a connection attempt is running but the server has not accepted us yet.</summary>
+    public bool IsConnecting => _client.IsAlive && !_client.IsAccepted;
+
     /// <summary>True when an alert can actually be delivered right now.</summary>
     public bool CanSendAlert => IsConnected;
+
+    /// <summary>True when a chat message can actually be delivered right now.</summary>
+    public bool CanSendChat => IsConnected;
+
+    /// <summary>
+    /// Remaining intensity (1 fading to 0) of the world map red flash after a remote user entered
+    /// panic mode. Read on the game thread by the map renderer.
+    /// </summary>
+    public float PanicFlashIntensity
+    {
+        get
+        {
+            long remaining = _panicFlashUntil - Environment.TickCount64;
+            return remaining <= 0 ? 0f : Math.Clamp(remaining / (float)PanicFlashDurationMs, 0f, 1f);
+        }
+    }
+
+    /// <summary>Whether this client is broadcasting itself as panicking.</summary>
+    public bool SelfPanic { get; private set; }
 
     /// <summary>
     /// The name attached to the most recently sent alert, kept so the UI can offer it for quick
@@ -116,6 +156,60 @@ internal sealed class EnhancedMapManager
         };
     }
 
+    /// <summary>
+    /// Sends a chat message to the room and logs it locally. The server excludes the sender from
+    /// its broadcast, so the local echo is what puts our own message in the chat window.
+    /// </summary>
+    /// <param name="message">
+    /// Message text; trimmed, ASCII-normalized and capped at <see cref="MaxChatMessageLength"/>.
+    /// </param>
+    /// <returns>True when the frame was written and the message was echoed to the log.</returns>
+    public bool SendChat(string message)
+    {
+        string normalized = EnhancedMapProtocol.NormalizeAscii(message?.Trim() ?? string.Empty);
+
+        if (normalized.Length == 0 || !CanSendChat)
+            return false;
+
+        if (normalized.Length > MaxChatMessageLength)
+            normalized = normalized[..MaxChatMessageLength];
+
+        if (!_client.SendChat(normalized))
+            return false;
+
+        AddChat(GetLocalChatName(), normalized);
+        return true;
+    }
+
+    /// <summary>
+    /// Toggles this client's panic flag and broadcasts a fresh player update when connected.
+    /// </summary>
+    public void ToggleSelfPanic()
+    {
+        SelfPanic = !SelfPanic;
+
+        GameActions.Print(
+            TazLang.Get(SelfPanic ? "enhancedmap_self_panic_on" : "enhancedmap_self_panic_off"),
+            SelfPanic ? Constants.HUE_ERROR : Constants.HUE_SUCCESS
+        );
+
+        if (_client.IsAccepted && Config is { SendLocation: true })
+        {
+            _lastSend = Environment.TickCount64;
+            SendLocalPlayer();
+        }
+    }
+
+    /// <summary>Empties the chat log without touching the connection.</summary>
+    public void ClearChat()
+    {
+        if (_chat.Count == 0)
+            return;
+
+        _chat.Clear();
+        _chatRevision++;
+    }
+
     /// <summary>Begins the integration for the current profile. Called when the world scene loads.</summary>
     public void Start()
     {
@@ -143,8 +237,10 @@ internal sealed class EnhancedMapManager
     {
         _started = false;
         _settingsPromptQueued = false;
+        SelfPanic = false;
         _client.Disconnect();
         ClearState();
+        ClearChat();
 
         _overlayGump?.Dispose();
         _overlayGump = null;
@@ -243,6 +339,8 @@ internal sealed class EnhancedMapManager
 
         window.AddLabel(TazLang.Get("enhancedmap_settings_desc", "Connect to an EnhancedMap server to share your position and see other players."));
 
+        window.AddStatusLabel(GetConnectionStatusText, GetConnectionStatusColor);
+
         window.AddCheckbox(
             TazLang.Get("enhancedmap_enabled", "Enable EnhancedMap"),
             config.Enabled,
@@ -301,6 +399,23 @@ internal sealed class EnhancedMapManager
 
         window.AddButton(TazLang.Get("enhancedmap_reconnect", "Reconnect"), Instance.Reconnect);
     }
+
+    private static string GetConnectionStatusText()
+    {
+        EnhancedMapManager manager = Instance;
+
+        if (manager.IsConnected)
+            return TazLang.Get("enhancedmap_status_connected", "Connected");
+
+        return manager.IsConnecting
+            ? TazLang.Get("enhancedmap_status_connecting", "Connecting...")
+            : TazLang.Get("enhancedmap_status_disconnected", "Not connected");
+    }
+
+    private static Color GetConnectionStatusColor() =>
+        Instance.IsConnected ? Color.LimeGreen
+        : Instance.IsConnecting ? Color.Yellow
+        : Color.OrangeRed;
 
     private void Connect(EnhancedMapConfig config)
     {
@@ -394,6 +509,9 @@ internal sealed class EnhancedMapManager
             user = new EnhancedMapRemoteUser { Name = name };
             _users[name] = user;
         }
+
+        if (panic && !user.Panic)
+            _panicFlashUntil = Environment.TickCount64 + PanicFlashDurationMs;
 
         user.X = x;
         user.Y = y;
@@ -492,10 +610,10 @@ internal sealed class EnhancedMapManager
         string message = reader.Ascii(messageLength);
         string name = reader.Ascii(reader.U8());
 
-        if (reader.Failed || string.IsNullOrEmpty(message))
+        if (reader.Failed)
             return;
 
-        GameActions.Print(string.IsNullOrEmpty(name) ? $"[EnhancedMap] {message}" : $"[EnhancedMap] {name}: {message}");
+        AddChat(name, message);
     }
 
     private void ApplyServerMessage(byte[] payload)
@@ -554,12 +672,61 @@ internal sealed class EnhancedMapManager
             player.Hits, player.Stamina, player.Mana,
             player.HitsMax, player.StaminaMax, player.ManaMax,
             flag,
-            false,
+            SelfPanic,
             0xFFFFFFFF,
             "Segoe UI",
             12f,
             0
         );
+    }
+
+    #endregion
+
+    #region Chat
+
+    /// <summary>
+    /// Appends a chat message to the log, trims the oldest entries past the cap, and echoes it to the
+    /// journal so chat remains visible without the window open.
+    /// </summary>
+    /// <param name="name">Sender name; blank is replaced with a placeholder.</param>
+    /// <param name="message">Message text; blank messages are ignored.</param>
+    private void AddChat(string name, string message)
+    {
+        if (string.IsNullOrEmpty(message))
+            return;
+
+        if (string.IsNullOrWhiteSpace(name))
+            name = TazLang.Get("enhancedmap_chat_unknown_sender", "Unknown");
+
+        _chat.Add(new EnhancedMapChatMessage
+        {
+            Name = name,
+            Message = message,
+            Time = DateTime.Now
+        });
+
+        if (_chat.Count > MaxChatHistory)
+            _chat.RemoveRange(0, _chat.Count - MaxChatHistory);
+
+        _chatRevision++;
+
+        GameActions.Print($"[EnhancedMap] {name}: {message}");
+    }
+
+    /// <summary>
+    /// Name shown for our own local echoes. The server stamps the login account name onto messages
+    /// it rebroadcasts, so use that name when available to stay consistent with what others see.
+    /// </summary>
+    private static string GetLocalChatName()
+    {
+        string name = Config?.Username;
+
+        if (!string.IsNullOrWhiteSpace(name))
+            return name;
+
+        name = World.Instance?.Player?.Name;
+
+        return string.IsNullOrWhiteSpace(name) ? "You" : name;
     }
 
     #endregion
@@ -638,6 +805,7 @@ internal sealed class EnhancedMapManager
         _users.Clear();
         _alerts.Clear();
         _labels.Clear();
+        _panicFlashUntil = 0;
     }
 
     #endregion

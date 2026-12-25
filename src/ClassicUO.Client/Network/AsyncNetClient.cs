@@ -432,27 +432,26 @@ namespace ClassicUO.Network
             }
         }
 
-        public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
+        public void Send(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false) =>
+            TrySend(message, ignorePlugin, skipEncryption);
+
+        // Success means queued locally. The book protocol has no write acknowledgement.
+        internal bool TrySend(Span<byte> message, bool ignorePlugin = false, bool skipEncryption = false)
         {
             if (!IsConnected || message is [])
             {
-                return;
+                return false;
             }
 
             if (!ignorePlugin && Plugin.Enabled && !Plugin.ProcessSendPacket(ref message))
             {
-                return;
+                return false;
             }
 
             if (message.IsEmpty)
-                return;
+                return false;
 
             PacketLogger.Default?.Log(message, true);
-
-            if (!skipEncryption)
-            {
-                EncryptionHelper.Instance?.Encrypt(!_isCompressionEnabled, message, message, message.Length);
-            }
 
             // The caller's span is transient (often a reused StackDataWriter buffer), so copy the
             // packet into an owned pooled buffer before it is queued. There is deliberately no fixed
@@ -461,6 +460,15 @@ namespace ClassicUO.Network
             // written per _socket.SendAsync inside SendLoopAsync and re-add the split here.
             byte[] buffer = ArrayPool<byte>.Shared.Rent(message.Length);
             message.CopyTo(buffer);
+
+            // Encrypt the copy, never the caller's memory: TargetManager.TargetLast resends the same array,
+            // and encrypting it in place made every replay after the first carry garbage.
+            if (!skipEncryption)
+            {
+                Span<byte> packet = buffer.AsSpan(0, message.Length);
+                EncryptionHelper.Instance?.Encrypt(!_isCompressionEnabled, packet, packet, packet.Length);
+            }
+
             _sendQueue.Enqueue(new OutgoingPacket(buffer, message.Length));
 
             // Wake the send loop if it is idle. The signal is capped at 1, so only the first packet
@@ -479,6 +487,7 @@ namespace ClassicUO.Network
 
             Statistics.TotalBytesSent += (uint)message.Length;
             Statistics.TotalPacketsSent++;
+            return true;
         }
 
         private void ProcessEncryption(Span<byte> buffer)

@@ -7,6 +7,7 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.MyraWindows.Options.Tabs;
 using ClassicUO.Game.UI.MyraWindows.Widgets;
+using ClassicUO.Game.UI.MyraWindows.Widgets.Search;
 using ClassicUO.Utility;
 using Myra.Graphics2D.UI;
 
@@ -27,7 +28,8 @@ internal static class Option
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the checkbox widget</returns>
     public static OptionEntry Checkbox(string? label, Accessor<bool> backingProperty, string? tooltip = null, SearchMetadata? search = null) =>
-        new(() => MyraCheckButton.CreatePropBoundCheckButton(backingProperty, label, tooltip), search ?? new SearchMetadata(label));
+        new OptionEntry(() => SettingScopeBadge.Append(MyraCheckButton.CreatePropBoundCheckButton(backingProperty, label, tooltip), backingProperty.Scope), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a checkbox entry with an explicit value and change callback
@@ -38,6 +40,13 @@ internal static class Option
     /// <param name="tooltip">Optional tooltip text</param>
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the checkbox widget</returns>
+    /// <remarks>
+    ///     <paramref name="value" /> is read when the entry is declared, not when the widget is built, so
+    ///     the editor shows that snapshot for as long as the entry lives. Fine for a widget created on
+    ///     demand; a trap in an options tab, where the search index keeps each entry's render factory
+    ///     from the moment the window opened - a result row would then display a value from then rather
+    ///     than the setting's own. Use the <see cref="Accessor{T}" /> overload there.
+    /// </remarks>
     public static OptionEntry Checkbox(string label, bool value, Action<bool> onValueChanged, string? tooltip = null, SearchMetadata? search = null) =>
         new(() => MyraCheckButton.CreateWithCallback(value, onValueChanged, label, tooltip), search ?? new SearchMetadata(label));
 
@@ -58,15 +67,15 @@ internal static class Option
         string warning,
         string? tooltip = null,
         SearchMetadata? search = null) =>
-        new(() =>
+        new OptionEntry(() =>
         {
             var row = new HorizontalStackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
 
             row.Widgets.Add(MyraCheckButton.CreatePropBoundCheckButton(backingProperty, label, tooltip));
             row.Widgets.Add(new WarningChip(warning));
 
-            return row;
-        }, search ?? new SearchMetadata(label));
+            return SettingScopeBadge.Append(row, backingProperty.Scope);
+        }, search ?? new SearchMetadata(label)).WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a checkbox entry bound to a <see cref="bool"/> property that displays a confirmation
@@ -87,7 +96,7 @@ internal static class Option
         string warningMessage,
         string? tooltip = null,
         SearchMetadata? search = null) =>
-        new(() =>
+        new OptionEntry(() =>
         {
             var cb = MyraCheckButton.CreatePropBoundCheckButton(backingProperty, label, tooltip);
 
@@ -106,8 +115,8 @@ internal static class Option
                     }));
             };
 
-            return cb;
-        }, search ?? new SearchMetadata(label));
+            return SettingScopeBadge.Append(cb, backingProperty.Scope);
+        }, search ?? new SearchMetadata(label)).WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a hue-picker entry bound to a <see cref="ushort"/> hue property
@@ -117,7 +126,8 @@ internal static class Option
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the hue-picker widget</returns>
     public static OptionEntry HuePicker(string label, Accessor<ushort> backingProperty, SearchMetadata? search = null) =>
-        new(() => OptionsFactory.PropBoundHuePicker(label, backingProperty), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionsFactory.PropBoundHuePicker(label, backingProperty), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a hue-picker entry
@@ -127,6 +137,13 @@ internal static class Option
     /// <param name="onChanged">An action to invoke when a hue is selected</param>
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the hue-picker widget</returns>
+    /// <remarks>
+    ///     <paramref name="value" /> is read when the entry is declared, not when the widget is built, so
+    ///     the editor shows that snapshot for as long as the entry lives. Fine for a widget created on
+    ///     demand; a trap in an options tab, where the search index keeps each entry's render factory
+    ///     from the moment the window opened - a result row would then display a value from then rather
+    ///     than the setting's own. Use the <see cref="Accessor{T}" /> overload there.
+    /// </remarks>
     public static OptionEntry HuePicker(string label, ushort value, Action<ushort> onChanged, SearchMetadata? search = null) =>
         new(() => OptionsFactory.CreateHuePicker(label, value, onChanged, 20), search ?? new SearchMetadata(label));
 
@@ -151,10 +168,10 @@ internal static class Option
         SearchMetadata? search = null,
         int decimalPlaces = 0
     ) =>
-        new(
+        new OptionEntry(
             () => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft, decimalPlaces),
             search ?? new SearchMetadata(label)
-        );
+        ).WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled horizontal slider entry bound to a <see cref="ushort"/> property
@@ -174,17 +191,18 @@ internal static class Option
         bool labelOnLeft = false,
         SearchMetadata? search = null
     ) =>
-        new(
+        new OptionEntry(
             () => OptionsFactory.CreateSliderOption(
                 label,
                 min,
                 max,
                 backingProperty.Get(),
                 value => backingProperty.Set((ushort)value),
-                labelOnLeft
+                labelOnLeft,
+                scope: backingProperty.Scope
             ),
             search ?? new SearchMetadata(label)
-        );
+        ).WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled horizontal slider entry bound to an <see cref="int"/> property
@@ -197,7 +215,8 @@ internal static class Option
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the slider widget</returns>
     public static OptionEntry Slider(string label, int min, int max, Accessor<int> backingProperty, bool labelOnLeft = false, SearchMetadata? search = null) =>
-        new(() => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled horizontal slider entry bound to a <see cref="byte"/> property
@@ -210,7 +229,8 @@ internal static class Option
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the slider widget</returns>
     public static OptionEntry Slider(string label, byte min, byte max, Accessor<byte> backingProperty, bool labelOnLeft = false, SearchMetadata? search = null) =>
-        new(() => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionsFactory.PropBoundSliderOption(label, backingProperty, min, max, labelOnLeft), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled combo box entry bound to an <see langword="enum"/> property, using
@@ -224,15 +244,16 @@ internal static class Option
     /// <returns>An <see cref="OptionEntry"/> wrapping the combo box widget</returns>
     public static OptionEntry ComboBox<TEnum>(string label, Accessor<TEnum> backingProperty, string? tooltip = null, SearchMetadata? search = null)
         where TEnum : struct, Enum =>
-        new(() => OptionsFactory.CreateComboBox(
+        new OptionEntry(() => OptionsFactory.CreateComboBox(
                 label,
                 backingProperty.Get().ToInt(),
                 Enum.GetNames<TEnum>(),
                 v => backingProperty.Set((TEnum)Enum.ToObject(typeof(TEnum), v)),
-                tooltip
+                tooltip,
+                backingProperty.Scope
             ),
             search ?? new SearchMetadata(label)
-        );
+        ).WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled combo box entry bound to an <see langword="enum"/> property, using
@@ -263,10 +284,11 @@ internal static class Option
                 backingProperty.Get().ToInt(),
                 LocalizeEnumWithFallback<TEnum>(optionLocalizationPrefix),
                 v => backingProperty.Set((TEnum)Enum.ToObject(typeof(TEnum), v)),
-                tooltip
+                tooltip,
+                backingProperty.Scope
             ),
             search ?? new SearchMetadata(label)
-        );
+        ).WithScope(backingProperty.Scope);
 
         return option;
     }
@@ -281,8 +303,38 @@ internal static class Option
     /// <param name="tooltip">Optional tooltip text on the combo box</param>
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the combo box widget</returns>
+    /// <remarks>
+    ///     <paramref name="value" /> is read when the entry is declared, not when the widget is built, so
+    ///     the editor shows that snapshot for as long as the entry lives. Fine for a widget created on
+    ///     demand; a trap in an options tab, where the search index keeps each entry's render factory
+    ///     from the moment the window opened - a result row would then display a value from then rather
+    ///     than the setting's own. Use the <see cref="Accessor{T}" /> overload there.
+    /// </remarks>
     public static OptionEntry ComboBox(string label, int value, string[] options, Action<int> onChange, string? tooltip = null, SearchMetadata? search = null) =>
         new(() => OptionsFactory.CreateComboBox(label, value, options, onChange, tooltip), search ?? new SearchMetadata(label));
+
+    /// <summary>
+    /// Creates a labeled combo box entry bound to an <see cref="int"/> property holding the selected
+    /// index. The index is read each time the widget is built, so a search result row shows the
+    /// setting's current value rather than whatever it held when the options window opened.
+    /// </summary>
+    /// <param name="label">The label displayed beside the combo box</param>
+    /// <param name="backingProperty">Accessor for the underlying selected-index value</param>
+    /// <param name="options">The option display strings, in index order</param>
+    /// <param name="tooltip">Optional tooltip text</param>
+    /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
+    /// <returns>An <see cref="OptionEntry"/> wrapping the combo box widget</returns>
+    public static OptionEntry ComboBox(
+        string label,
+        Accessor<int> backingProperty,
+        string[] options,
+        string? tooltip = null,
+        SearchMetadata? search = null
+    ) =>
+        new OptionEntry(
+            () => OptionsFactory.CreateComboBox(label, backingProperty.Get(), options, backingProperty.Set, tooltip, backingProperty.Scope),
+            search ?? new SearchMetadata(label)
+        ).WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled text input entry bound to a <see cref="string"/> property
@@ -293,7 +345,8 @@ internal static class Option
     /// <param name="search">Optional search metadata; defaults to metadata seeded from <paramref name="label"/></param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the input field widget</returns>
     public static OptionEntry InputField(string label, Accessor<string> backingProperty, string? tooltip = null, SearchMetadata? search = null) =>
-        new(() => OptionsFactory.PropBoundInputField(label, backingProperty, tooltip), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionsFactory.PropBoundInputField(label, backingProperty, tooltip), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled integer spinner entry bound to an <see cref="int"/> property
@@ -313,7 +366,8 @@ internal static class Option
         string? tooltip = null,
         SearchMetadata? search = null
     ) =>
-        new(() => OptionsFactory.PropBoundIntInput(label, backingProperty, min, max, tooltip), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionsFactory.PropBoundIntInput(label, backingProperty, min, max, tooltip), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates a labeled unsigned integer spinner entry bound to a <see cref="uint"/> property
@@ -333,7 +387,8 @@ internal static class Option
         string? tooltip = null,
         SearchMetadata? search = null
     ) =>
-        new(() => OptionsFactory.PropBoundUIntInput(label, backingProperty, min, max, tooltip), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionsFactory.PropBoundUIntInput(label, backingProperty, min, max, tooltip), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>Creates a clickable button entry</summary>
     /// <param name="label">The button label text</param>
@@ -357,16 +412,28 @@ internal static class Option
         Action<string>? onSelectionChanged = null,
         SearchMetadata? search = null
     ) =>
-        new(() => OptionTabCommons.StyledFontSelector(label, backingProperty, onSelectionChanged), search ?? new SearchMetadata(label));
+        new OptionEntry(() => OptionTabCommons.StyledFontSelector(label, backingProperty, onSelectionChanged), search ?? new SearchMetadata(label))
+            .WithScope(backingProperty.Scope);
 
     /// <summary>
     /// Creates an entry whose widget is produced by an arbitrary factory,
-    /// with optional search metadata
+    /// with optional search metadata.
+    /// <para>
+    /// Defaults to navigate-only in search results: a custom widget can be any size, and several
+    /// are editors that only work alongside their own page's toolbar and selection state. Pass
+    /// <paramref name="inlineable"/> for a custom widget that really is just a small control.
+    /// Omitting <paramref name="search"/> leaves the entry out of the index entirely.
+    /// </para>
     /// </summary>
     /// <param name="render">Factory that produces the custom widget</param>
     /// <param name="search">Optional search metadata for this entry</param>
+    /// <param name="inlineable">Whether the widget may be hosted directly in a search result row</param>
     /// <returns>An <see cref="OptionEntry"/> wrapping the custom widget</returns>
-    public static OptionEntry Custom(Func<Widget> render, SearchMetadata? search = null) => new(render, search);
+    public static OptionEntry Custom(Func<Widget> render, SearchMetadata? search = null, bool inlineable = false) =>
+        new(render, search)
+        {
+            Presentation = inlineable ? SearchPresentation.Inline : SearchPresentation.Navigate
+        };
 
     /// <summary>Creates a non-searchable vertical spacer entry</summary>
     /// <returns>An <see cref="OptionEntry"/> wrapping a small spacer widget</returns>
